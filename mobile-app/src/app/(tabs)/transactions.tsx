@@ -126,6 +126,7 @@ export default function TransactionsScreen() {
   const [txnDateTo, setTxnDateTo] = useState('');
   const [calendarModalOpen, setCalendarModalOpen] = useState(false);
   const [calendarModalMode, setCalendarModalMode] = useState<'range' | 'single'>('range');
+  const [reportModalOpen, setReportModalOpen] = useState(false);
   const [isTillOpen, setIsTillOpen] = useState(false);
 
   useEffect(() => {
@@ -748,17 +749,7 @@ export default function TransactionsScreen() {
                 </View>
                 {!isSalesman && (
                   <TouchableOpacity
-                    onPress={() => {
-                      const useRange =
-                        txnDatePreset === 'CUSTOM' && txnDateFrom && txnDateTo && txnDateFrom !== txnDateTo;
-                      const query = useRange
-                        ? `?from=${encodeURIComponent(txnDateFrom)}&to=${encodeURIComponent(txnDateTo)}`
-                        : `?date=${encodeURIComponent(selectedDate)}`;
-                      const fname = useRange
-                        ? `Sales-Report-${txnDateFrom}-to-${txnDateTo}`
-                        : `Daily-Report-${selectedDate}`;
-                      void downloadAndSharePdf(`/analytics/daily-report-pdf${query}`, fname);
-                    }}
+                    onPress={() => setReportModalOpen(true)}
                     activeOpacity={0.75}
                     style={{
                       flexDirection: 'row',
@@ -773,7 +764,7 @@ export default function TransactionsScreen() {
                   >
                     <Ionicons name="download-outline" size={14} color={colors.primaryForeground} />
                     <Text style={{ fontSize: 11, fontWeight: '700', color: colors.primaryForeground }}>
-                      PDF
+                      Report
                     </Text>
                   </TouchableOpacity>
                 )}
@@ -1228,6 +1219,23 @@ export default function TransactionsScreen() {
         }}
         title={calendarModalMode === 'single' ? 'Select Day for Day Book' : 'Select Transaction Date Range'}
         mode={calendarModalMode}
+      />
+
+      <CalendarModal
+        visible={reportModalOpen}
+        onClose={() => setReportModalOpen(false)}
+        initialFrom={txnDatePreset === 'CUSTOM' && txnDateFrom ? txnDateFrom : selectedDate}
+        initialTo={txnDatePreset === 'CUSTOM' && txnDateTo ? txnDateTo : selectedDate}
+        onApply={(from, to) => {
+          const isSingle = from === to;
+          const query = isSingle
+            ? `?date=${encodeURIComponent(from)}`
+            : `?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`;
+          const fname = isSingle ? `Daily-Report-${from}` : `Sales-Report-${from}-to-${to}`;
+          void downloadAndSharePdf(`/analytics/daily-report-pdf${query}`, fname);
+        }}
+        title="Download Sales & Transactions Report"
+        mode="range"
       />
     </View>
   );

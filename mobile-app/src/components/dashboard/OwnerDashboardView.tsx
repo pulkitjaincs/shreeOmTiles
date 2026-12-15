@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   View,
   Text,
@@ -9,6 +9,7 @@ import {
 } from 'react-native';
 import { useTheme, useThemedStyles, ThemeColors } from '@/lib/theme-context';
 import { Header } from '@/components/ui/Header';
+import { CalendarModal } from '@/components/ui/CalendarModal';
 import { Ionicons } from '@expo/vector-icons';
 import { downloadAndSharePdf } from '@/lib/pdf';
 import { DashboardData, DatePreset } from './types';
@@ -58,6 +59,7 @@ export function OwnerDashboardView({
 }: OwnerDashboardViewProps) {
   const { colors } = useTheme();
   const styles = useThemedStyles(createStyles);
+  const [reportModalOpen, setReportModalOpen] = useState(false);
   const kpi = analyticsData?.kpi;
   const pendingDeliveries = analyticsData?.pendingDriverDeliveries || [];
   const salesmen = analyticsData?.salesmenPerformance || [];
@@ -99,20 +101,7 @@ export function OwnerDashboardView({
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
             <TouchableOpacity
               style={[styles.newInvoiceBtn, { backgroundColor: colors.cardElevated, borderWidth: 1, borderColor: colors.border }]}
-              onPress={() => {
-                const istToday = new Date(Date.now() + 330 * 60 * 1000).toISOString().slice(0, 10);
-                let query = `?date=${istToday}`;
-                let fname = `Daily-Report-${istToday}`;
-                if (preset === 'custom' && dateFrom && dateTo) {
-                  query = `?from=${encodeURIComponent(dateFrom)}&to=${encodeURIComponent(dateTo)}`;
-                  fname = `Sales-Report-${dateFrom}-to-${dateTo}`;
-                } else if (preset === 'month') {
-                  const m = istToday.slice(0, 7);
-                  query = `?from=${m}-01&to=${istToday}`;
-                  fname = `Sales-Report-${m}`;
-                }
-                void downloadAndSharePdf(`/analytics/daily-report-pdf${query}`, fname);
-              }}
+              onPress={() => setReportModalOpen(true)}
               activeOpacity={0.8}
             >
               <Ionicons name="download-outline" size={15} color={colors.primary} />
@@ -191,6 +180,23 @@ export function OwnerDashboardView({
           onViewLedger={() => router.push('/(tabs)/transactions')}
         />
       </ScrollView>
+
+      <CalendarModal
+        visible={reportModalOpen}
+        onClose={() => setReportModalOpen(false)}
+        initialFrom={preset === 'custom' && dateFrom ? dateFrom : new Date(Date.now() + 330 * 60 * 1000).toISOString().slice(0, 10)}
+        initialTo={preset === 'custom' && dateTo ? dateTo : new Date(Date.now() + 330 * 60 * 1000).toISOString().slice(0, 10)}
+        onApply={(from, to) => {
+          const isSingle = from === to;
+          const query = isSingle
+            ? `?date=${encodeURIComponent(from)}`
+            : `?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`;
+          const fname = isSingle ? `Daily-Report-${from}` : `Sales-Report-${from}-to-${to}`;
+          void downloadAndSharePdf(`/analytics/daily-report-pdf${query}`, fname);
+        }}
+        title="Download Sales & Transactions Report"
+        mode="range"
+      />
     </View>
   );
 }

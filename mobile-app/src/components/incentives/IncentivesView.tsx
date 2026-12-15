@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import {
   View,
   Text,
@@ -6,10 +6,12 @@ import {
   ActivityIndicator,
   TouchableOpacity,
   TextInput,
+  ScrollView,
   Alert,
 } from 'react-native';
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
+import { CalendarModal } from '@/components/ui/CalendarModal';
 import { useTheme, useThemedStyles, ThemeColors } from '@/lib/theme-context';
 import { mobileApiRequest } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
@@ -24,20 +26,18 @@ interface IncentiveTier {
 }
 
 interface StaffIncentiveEntry {
-  rank: number;
   id: string;
   name: string;
   phone: string;
   role: string;
   invoiceCount: number;
+  grossSales: number;
+  returnsTotal: number;
   netSales: number;
-  tilesNetSales?: number;
-  tilesReward?: number;
-  amountToNextTilesSlab?: number;
+  tilesNetSales: number;
+  tilesReward: number;
+  amountToNextTilesSlab: number;
   tierReward: number;
-  matchedTier: IncentiveTier | null;
-  nextTier: IncentiveTier | null;
-  amountToNextTier: number;
   itemReward: number;
   itemBreakdown: Array<{
     productId: string;
@@ -51,6 +51,8 @@ interface StaffIncentiveEntry {
   balancePayable: number;
 }
 
+type IncentivePreset = 'today' | '7d' | '30d' | 'month' | 'all' | 'custom';
+
 export function IncentivesView() {
   const { user } = useAuth();
   const { colors } = useTheme();
@@ -59,21 +61,33 @@ export function IncentivesView() {
   const canConfigure = user?.role === 'OWNER' || user?.role === 'ADMIN';
   const canPayout = user?.role === 'OWNER' || user?.role === 'ADMIN' || user?.role === 'ACCOUNTANT';
 
+  const [preset, setPreset] = useState<IncentivePreset>('month');
   const [month, setMonth] = useState(() => {
     const ist = new Date(Date.now() + 330 * 60 * 1000);
     return ist.toISOString().slice(0, 7);
   });
+  const [customFrom, setCustomFrom] = useState('');
+  const [customTo, setCustomTo] = useState('');
+  const [calendarOpen, setCalendarOpen] = useState(false);
+
   const [loading, setLoading] = useState(true);
   const [data, setData] = useState<any>(null);
-  const [sortBy, setSortBy] = useState<'amount' | 'count'>('amount');
   const [showConfig, setShowConfig] = useState(false);
   const [tiers, setTiers] = useState<IncentiveTier[]>([]);
   const [savingConfig, setSavingConfig] = useState(false);
 
   const loadSummary = useCallback(async () => {
+    if (preset === 'custom' && (!customFrom || !customTo)) return;
     setLoading(true);
     try {
-      const res = await mobileApiRequest<any>(`/incentives/summary?month=${encodeURIComponent(month)}`);
+      const q = new URLSearchParams();
+      q.set('preset', preset);
+      if (preset === 'month') q.set('month', month);
+      else if (preset === 'custom') {
+        q.set('from', customFrom);
+        q.set('to', customTo);
+      }
+      const res = await mobileApiRequest<any>(`/incentives/summary?${q.toString()}`);
       setData(res);
       setTiers(res?.config?.incentiveTiers || []);
     } catch (err: any) {
@@ -81,7 +95,7 @@ export function IncentivesView() {
     } finally {
       setLoading(false);
     }
-  }, [month]);
+  }, [preset, month, customFrom, customTo]);
 
   useEffect(() => {
     void loadSummary();
@@ -92,16 +106,6 @@ export function IncentivesView() {
     const d = new Date(Date.UTC(y, m - 1 + delta, 1));
     setMonth(d.toISOString().slice(0, 7));
   };
-
-  const sortedLeaderboard: Array<StaffIncentiveEntry & { displayRank: number }> = useMemo(() => {
-    const list: StaffIncentiveEntry[] = data?.leaderboard || [];
-    const sorted = [...list].sort((a, b) =>
-      sortBy === 'count'
-        ? b.invoiceCount - a.invoiceCount || b.netSales - a.netSales
-        : b.netSales - a.netSales || b.invoiceCount - a.invoiceCount,
-    );
-    return sorted.map((item, idx) => ({ ...item, displayRank: idx + 1 }));
-  }, [data?.leaderboard, sortBy]);
 
   const handleSaveConfig = async () => {
     setSavingConfig(true);
@@ -131,12 +135,12 @@ export function IncentivesView() {
   const handlePay = (staff: StaffIncentiveEntry) => {
     const amt = staff.balancePayable > 0 ? staff.balancePayable : staff.totalEarned;
     if (amt <= 0) {
-      Alert.alert('No Balance', 'No incentive balance earned yet for this month.');
+      Alert.alert('No Balance', 'No incentive balance earned yet for this period.');
       return;
     }
     Alert.alert(
       'Pay Incentive',
-      `Record Cash payout of ${formatINR(amt)} to ${staff.name} for ${month}? (Also logs Salary/Advance Expense)`,
+      `Record Cash payout of ${formatINR(amt)} to ${staff.name}? (Also logs Salary/Advance Expense)`,
       [
         { text: 'Cancel', style: 'cancel' },
         {
@@ -147,7 +151,7 @@ export function IncentivesView() {
                 method: 'POST',
                 body: JSON.stringify({
                   salesmanId: staff.id,
-                  month,
+                  month: data?.month || month,
                   tierReward: staff.tierReward,
                   itemReward: staff.itemReward,
                   totalAmount: amt,
@@ -169,24 +173,66 @@ export function IncentivesView() {
   };
 
   const mySummary: StaffIncentiveEntry | null = data?.mySummary || null;
+  const staffList: StaffIncentiveEntry[] = data?.leaderboard || [];
+  const totals = data?.totals;
+  const periodLabel = data?.periodLabel || month;
 
   return (
     <View style={styles.container}>
-      {/* Month Switcher & Actions */}
+      {/* Preset Bar */}
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={styles.presetRow}
+      >
+        {(
+          [
+            { id: 'today', label: 'Today' },
+            { id: '7d', label: '7 Days' },
+            { id: '30d', label: '30 Days' },
+            { id: 'month', label: 'Month' },
+            { id: 'all', label: 'All Time' },
+          ] as const
+        ).map((p) => (
+          <TouchableOpacity
+            key={p.id}
+            onPress={() => setPreset(p.id)}
+            style={[styles.presetChip, preset === p.id && styles.presetChipActive]}
+          >
+            <Text style={[styles.presetText, preset === p.id && styles.presetTextActive]}>
+              {p.label}
+            </Text>
+          </TouchableOpacity>
+        ))}
+        <TouchableOpacity
+          onPress={() => setCalendarOpen(true)}
+          style={[styles.presetChip, preset === 'custom' && styles.presetChipActive]}
+        >
+          <Text style={[styles.presetText, preset === 'custom' && styles.presetTextActive]}>
+            {preset === 'custom' && customFrom ? `${customFrom}..${customTo}` : 'Custom'}
+          </Text>
+        </TouchableOpacity>
+      </ScrollView>
+
+      {/* Month Stepper + Rules Button */}
       <View style={styles.headerRow}>
-        <View style={styles.monthStepper}>
-          <TouchableOpacity onPress={() => shiftMonth(-1)} style={styles.stepBtn}>
-            <Ionicons name="chevron-back" size={16} color={colors.text} />
-          </TouchableOpacity>
-          <Text style={styles.monthText}>{month}</Text>
-          <TouchableOpacity onPress={() => shiftMonth(1)} style={styles.stepBtn}>
-            <Ionicons name="chevron-forward" size={16} color={colors.text} />
-          </TouchableOpacity>
-        </View>
+        {preset === 'month' ? (
+          <View style={styles.monthStepper}>
+            <TouchableOpacity onPress={() => shiftMonth(-1)} style={styles.stepBtn}>
+              <Ionicons name="chevron-back" size={16} color={colors.text} />
+            </TouchableOpacity>
+            <Text style={styles.monthText}>{month}</Text>
+            <TouchableOpacity onPress={() => shiftMonth(1)} style={styles.stepBtn}>
+              <Ionicons name="chevron-forward" size={16} color={colors.text} />
+            </TouchableOpacity>
+          </View>
+        ) : (
+          <Text style={styles.periodText}>{periodLabel}</Text>
+        )}
 
         {canConfigure ? (
           <Button
-            title={showConfig ? 'Close Rules' : 'Target Slabs'}
+            title={showConfig ? 'Close Rules' : 'Extra Slabs'}
             icon="options-outline"
             variant="secondary"
             size="sm"
@@ -198,9 +244,9 @@ export function IncentivesView() {
 
       {canConfigure && showConfig ? (
         <Card style={styles.configCard}>
-          <Text style={styles.configTitle}>Monthly Sales Target Slabs</Text>
+          <Text style={styles.configTitle}>Optional Extra Tiles Slabs</Text>
           <Text style={styles.configSub}>
-            Per-item incentives can be set directly on each product in Stock.
+            ₹500 per ₹1,00,000 Tiles sales is always active. Per-item incentives are set on Products.
           </Text>
           {tiers.map((t, idx) => (
             <View key={t.id || idx} style={styles.tierRow}>
@@ -252,7 +298,7 @@ export function IncentivesView() {
               onPress={() =>
                 setTiers([
                   ...tiers,
-                  { id: `tier_${Date.now()}`, label: '1L Target', minSales: 100000, rewardAmount: 500 },
+                  { id: `tier_${Date.now()}`, label: 'Extra Slab', minSales: 200000, rewardAmount: 500 },
                 ])
               }
             />
@@ -274,21 +320,21 @@ export function IncentivesView() {
           <View style={{ gap: 10, paddingBottom: 24 }}>
             <View style={styles.kpiRow}>
               <Card style={styles.kpiCard}>
-                <Text style={styles.kpiLabel}>Your Rank</Text>
-                <Text style={styles.kpiVal}>#{mySummary.rank} / {data?.totalStaffCount || 1}</Text>
-                <Text style={styles.kpiSub}>{mySummary.invoiceCount} invoices</Text>
+                <Text style={styles.kpiLabel}>Net Sales</Text>
+                <Text style={styles.kpiVal}>{formatINR(mySummary.netSales)}</Text>
+                <Text style={styles.kpiSub}>{mySummary.invoiceCount} bills</Text>
               </Card>
               <Card style={styles.kpiCard}>
                 <Text style={styles.kpiLabel}>Tiles Net Sales</Text>
                 <Text style={styles.kpiVal}>{formatINR(mySummary.tilesNetSales || 0)}</Text>
-                <Text style={styles.kpiSub}>Tiles Slab (₹500/1L): {formatINR(mySummary.tilesReward || 0)}</Text>
+                <Text style={styles.kpiSub}>Slab: {formatINR(mySummary.tilesReward || 0)}</Text>
               </Card>
             </View>
             <Card style={[styles.kpiCard, { borderColor: 'rgba(16,185,129,0.35)' }]}>
-              <Text style={styles.kpiLabel}>Total Incentive Earned ({month})</Text>
+              <Text style={styles.kpiLabel}>Total Incentive Earned ({periodLabel})</Text>
               <Text style={[styles.kpiVal, { color: '#10B981' }]}>{formatINR(mySummary.totalEarned)}</Text>
               <Text style={styles.kpiSub}>
-                Tiles Slab: {formatINR(mySummary.tierReward)} • Items: {formatINR(mySummary.itemReward)} • Paid: {formatINR(mySummary.paidAmount)}
+                Tiles: {formatINR(mySummary.tierReward)} • Items: {formatINR(mySummary.itemReward)} • Paid: {formatINR(mySummary.paidAmount)}
               </Text>
             </Card>
             <Card style={styles.kpiCard}>
@@ -310,38 +356,36 @@ export function IncentivesView() {
             ))}
           </View>
         ) : (
-          <Text style={styles.emptyText}>No sales recorded for {month}.</Text>
+          <Text style={styles.emptyText}>No sales recorded for {periodLabel}.</Text>
         )
       ) : (
         <View style={{ gap: 10, paddingBottom: 24 }}>
-          <View style={styles.sortBar}>
-            <TouchableOpacity
-              onPress={() => setSortBy('amount')}
-              style={[styles.sortPill, sortBy === 'amount' && styles.sortPillActive]}
-            >
-              <Text style={[styles.sortText, sortBy === 'amount' && styles.sortTextActive]}>
-                Rank by Sales ₹
-              </Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              onPress={() => setSortBy('count')}
-              style={[styles.sortPill, sortBy === 'count' && styles.sortPillActive]}
-            >
-              <Text style={[styles.sortText, sortBy === 'count' && styles.sortTextActive]}>
-                Rank by Invoices
-              </Text>
-            </TouchableOpacity>
-          </View>
+          {totals ? (
+            <View style={styles.kpiRow}>
+              <Card style={styles.kpiCard}>
+                <Text style={styles.kpiLabel}>Total Earned ({periodLabel})</Text>
+                <Text style={[styles.kpiVal, { color: '#10B981' }]}>{formatINR(totals.totalEarned)}</Text>
+                <Text style={styles.kpiSub}>
+                  Tiles: {formatINR(totals.totalTierReward)} • Items: {formatINR(totals.totalItemReward)}
+                </Text>
+              </Card>
+              <Card style={styles.kpiCard}>
+                <Text style={styles.kpiLabel}>Paid / Due</Text>
+                <Text style={styles.kpiVal}>{formatINR(totals.totalPaid)}</Text>
+                <Text style={styles.kpiSub}>Due: {formatINR(totals.totalPayable)}</Text>
+              </Card>
+            </View>
+          ) : null}
 
-          {sortedLeaderboard.length === 0 ? (
-            <Text style={styles.emptyText}>No sales activity found for {month}.</Text>
+          {staffList.length === 0 ? (
+            <Text style={styles.emptyText}>No sales activity found for {periodLabel}.</Text>
           ) : (
-            sortedLeaderboard.map((s) => (
+            staffList.map((s) => (
               <Card key={s.id} style={styles.staffCard}>
                 <View style={styles.staffTop}>
                   <View style={{ flex: 1 }}>
                     <Text style={styles.staffName}>
-                      #{s.displayRank} {s.name} ({s.role})
+                      {s.name} ({s.role})
                     </Text>
                     <Text style={styles.staffSub}>
                       {s.invoiceCount} bills • Net {formatINR(s.netSales)} (Tiles: {formatINR(s.tilesNetSales || 0)})
@@ -366,6 +410,20 @@ export function IncentivesView() {
           )}
         </View>
       )}
+
+      <CalendarModal
+        visible={calendarOpen}
+        onClose={() => setCalendarOpen(false)}
+        initialFrom={customFrom || new Date(Date.now() + 330 * 60 * 1000).toISOString().slice(0, 10)}
+        initialTo={customTo || new Date(Date.now() + 330 * 60 * 1000).toISOString().slice(0, 10)}
+        onApply={(from, to) => {
+          setCustomFrom(from);
+          setCustomTo(to);
+          setPreset('custom');
+        }}
+        title="Select Incentives Date Range"
+        mode="range"
+      />
     </View>
   );
 }
@@ -373,6 +431,21 @@ export function IncentivesView() {
 const createStyles = (colors: ThemeColors) =>
   StyleSheet.create({
     container: { flex: 1 },
+    presetRow: { flexDirection: 'row', gap: 6, marginBottom: 10 },
+    presetChip: {
+      paddingHorizontal: 12,
+      paddingVertical: 6,
+      borderRadius: 10,
+      backgroundColor: colors.cardElevated,
+      borderWidth: 1,
+      borderColor: colors.border,
+    },
+    presetChipActive: {
+      backgroundColor: colors.primary,
+      borderColor: colors.primary,
+    },
+    presetText: { fontSize: 12, fontWeight: '700', color: colors.textSecondary },
+    presetTextActive: { color: colors.primaryForeground },
     headerRow: {
       flexDirection: 'row',
       justifyContent: 'space-between',
@@ -392,6 +465,7 @@ const createStyles = (colors: ThemeColors) =>
     },
     stepBtn: { padding: 4 },
     monthText: { fontSize: 13, fontWeight: '800', color: colors.text },
+    periodText: { fontSize: 12, fontWeight: '700', color: colors.textSecondary },
     configCard: { padding: 12, marginBottom: 12, gap: 8 },
     configTitle: { fontSize: 13, fontWeight: '800', color: colors.text },
     configSub: { fontSize: 11, color: colors.textSecondary },
@@ -406,22 +480,6 @@ const createStyles = (colors: ThemeColors) =>
       color: colors.text,
       backgroundColor: colors.background,
     },
-    sortBar: { flexDirection: 'row', gap: 8, marginBottom: 4 },
-    sortPill: {
-      flex: 1,
-      paddingVertical: 8,
-      borderRadius: 10,
-      borderWidth: 1,
-      borderColor: colors.border,
-      backgroundColor: colors.card,
-      alignItems: 'center',
-    },
-    sortPillActive: {
-      backgroundColor: colors.primary,
-      borderColor: colors.primary,
-    },
-    sortText: { fontSize: 12, fontWeight: '700', color: colors.textSecondary },
-    sortTextActive: { color: colors.primaryForeground },
     kpiRow: { flexDirection: 'row', gap: 10 },
     kpiCard: { flex: 1, padding: 12 },
     kpiLabel: { fontSize: 11, fontWeight: '700', color: colors.textSecondary },

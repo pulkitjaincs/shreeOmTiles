@@ -26,9 +26,15 @@ export class IncentivesController {
   @Roles(Role.OWNER, Role.ADMIN, Role.ACCOUNTANT, Role.SALESMAN)
   getSummary(
     @Query('month') month: string | undefined,
+    @Query('preset') preset: string | undefined,
+    @Query('from') from: string | undefined,
+    @Query('to') to: string | undefined,
     @Request() req: RequestWithUser,
   ) {
-    return this.incentivesService.getSummary(month, req.user);
+    return this.incentivesService.getSummary(
+      { month, preset, from, to },
+      req.user,
+    );
   }
 
   @Put('config')

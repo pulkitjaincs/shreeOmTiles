@@ -137,7 +137,7 @@ export function CalendarModal({
     }
   };
 
-  const handleApplyPreset = (preset: 'today' | 'yesterday' | 'week' | 'month' | '30d') => {
+  const handleApplyPreset = (preset: 'today' | 'yesterday' | '2d' | '3d' | 'week' | 'month' | '30d') => {
     const now = new Date();
     const today = formatDateString(now.getFullYear(), now.getMonth(), now.getDate());
 
@@ -154,6 +154,14 @@ export function CalendarModal({
       setEndDate(yStr);
       setViewYear(y.getFullYear());
       setViewMonth(y.getMonth());
+    } else if (preset === '2d' || preset === '3d') {
+      const d = new Date(now);
+      d.setDate(d.getDate() - (preset === '2d' ? 1 : 2));
+      const dStr = formatDateString(d.getFullYear(), d.getMonth(), d.getDate());
+      setStartDate(dStr);
+      setEndDate(today);
+      setViewYear(now.getFullYear());
+      setViewMonth(now.getMonth());
     } else if (preset === 'week') {
       const w = new Date(now);
       w.setDate(w.getDate() - ((w.getDay() + 6) % 7));
@@ -228,6 +236,12 @@ export function CalendarModal({
             </TouchableOpacity>
             <TouchableOpacity style={styles.presetChip} onPress={() => handleApplyPreset('yesterday')}>
               <Text style={styles.presetChipText}>Yesterday</Text>
+            </TouchableOpacity>
+            <TouchableOpacity style={styles.presetChip} onPress={() => handleApplyPreset('2d')}>
+              <Text style={styles.presetChipText}>Last 2 Days</Text>
+            </TouchableOpacity>
+            <TouchableOpacity style={styles.presetChip} onPress={() => handleApplyPreset('3d')}>
+              <Text style={styles.presetChipText}>Last 3 Days</Text>
             </TouchableOpacity>
             <TouchableOpacity style={styles.presetChip} onPress={() => handleApplyPreset('week')}>
               <Text style={styles.presetChipText}>This Week</Text>

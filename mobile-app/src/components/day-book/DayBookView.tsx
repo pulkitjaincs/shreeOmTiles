@@ -8,6 +8,7 @@ import {
 } from 'react-native';
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
+import { CalendarModal } from '@/components/ui/CalendarModal';
 import { useTheme, useThemedStyles } from '@/lib/theme-context';
 import { cachedMobileApiRequest } from '@/lib/api';
 import { downloadAndSharePdf } from '@/lib/pdf';
@@ -18,7 +19,7 @@ export function DayBookView() {
   const { colors } = useTheme();
   const styles = useThemedStyles(createStyles);
   const [loading, setLoading] = useState(true);
-  const [downloadingPdf, setDownloadingPdf] = useState(false);
+  const [reportModalOpen, setReportModalOpen] = useState(false);
   const [data, setData] = useState<any>(null);
   const [filter, setFilter] = useState<'ALL' | 'PAYMENTS' | 'EXPENSES' | 'PURCHASES'>('ALL');
 
@@ -73,16 +74,7 @@ export function DayBookView() {
             icon="download-outline"
             variant="primary"
             size="sm"
-            loading={downloadingPdf}
-            onPress={async () => {
-              const target = data?.date || new Date().toISOString().slice(0, 10);
-              setDownloadingPdf(true);
-              try {
-                await downloadAndSharePdf(`/analytics/daily-report-pdf?date=${target}`, `Daily-Report-${target}`);
-              } finally {
-                setDownloadingPdf(false);
-              }
-            }}
+            onPress={() => setReportModalOpen(true)}
             style={{ height: 32, paddingHorizontal: 10 }}
           />
           <Button
@@ -257,6 +249,23 @@ export function DayBookView() {
           ) : null}
         </View>
       )}
+
+      <CalendarModal
+        visible={reportModalOpen}
+        onClose={() => setReportModalOpen(false)}
+        initialFrom={data?.date || new Date().toISOString().slice(0, 10)}
+        initialTo={data?.date || new Date().toISOString().slice(0, 10)}
+        onApply={(from, to) => {
+          const isSingle = from === to;
+          const query = isSingle
+            ? `?date=${encodeURIComponent(from)}`
+            : `?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`;
+          const fname = isSingle ? `Daily-Report-${from}` : `Sales-Report-${from}-to-${to}`;
+          void downloadAndSharePdf(`/analytics/daily-report-pdf${query}`, fname);
+        }}
+        title="Download Sales & Transactions Report"
+        mode="range"
+      />
     </View>
   );
 }

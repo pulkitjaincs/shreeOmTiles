@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
 import { useAuth } from '@/components/auth-provider';
 import { apiRequest } from '@/lib/api';
@@ -16,6 +16,7 @@ import {
   Wallet,
   ChevronDown,
   ChevronUp,
+  Calendar,
   X,
 } from 'lucide-react';
 
@@ -37,7 +38,6 @@ interface ItemBreakdown {
 }
 
 interface StaffIncentiveEntry {
-  rank: number;
   id: string;
   name: string;
   phone: string;
@@ -70,20 +70,30 @@ interface StaffIncentiveEntry {
 
 interface IncentivesResponse {
   month: string;
+  preset: string;
+  periodLabel: string;
+  fromDate: string | null;
+  toDate: string | null;
   config: {
     incentiveTiers: IncentiveTier[];
     incentiveMode: 'HIGHEST_TIER' | 'CUMULATIVE';
   };
   leaderboard?: StaffIncentiveEntry[];
   totals?: {
+    totalGrossSales: number;
+    totalReturns: number;
     totalNetSales: number;
+    totalTilesNetSales: number;
+    totalTierReward: number;
+    totalItemReward: number;
     totalEarned: number;
     totalPaid: number;
     totalPayable: number;
   };
   mySummary?: StaffIncentiveEntry | null;
-  totalStaffCount?: number;
 }
+
+type IncentivePreset = 'today' | '7d' | '30d' | 'month' | 'all' | 'custom';
 
 const fmtINR = (val: number = 0) => `₹${Math.round(val).toLocaleString('en-IN')}`;
 
@@ -93,16 +103,21 @@ export default function IncentivesPage() {
   const canConfigure = user?.role === 'OWNER' || user?.role === 'ADMIN';
   const canPayout = user?.role === 'OWNER' || user?.role === 'ADMIN' || user?.role === 'ACCOUNTANT';
 
+  const [preset, setPreset] = useState<IncentivePreset>('month');
   const [month, setMonth] = useState(() => {
     const ist = new Date(Date.now() + 330 * 60 * 1000);
     return ist.toISOString().slice(0, 7);
   });
+  const [customFrom, setCustomFrom] = useState('');
+  const [customTo, setCustomTo] = useState('');
+  const [appliedFrom, setAppliedFrom] = useState('');
+  const [appliedTo, setAppliedTo] = useState('');
+
   const [data, setData] = useState<IncentivesResponse | null>(null);
   const [loading, setLoading] = useState(true);
-  const [sortBy, setSortBy] = useState<'amount' | 'count'>('amount');
   const [expandedStaffId, setExpandedStaffId] = useState<string | null>(null);
 
-  // Rules Config Drawer State
+  // Rules Config State
   const [showConfig, setShowConfig] = useState(false);
   const [tiers, setTiers] = useState<IncentiveTier[]>([]);
   const [incentiveMode, setIncentiveMode] = useState<'HIGHEST_TIER' | 'CUMULATIVE'>('HIGHEST_TIER');
@@ -117,9 +132,20 @@ export default function IncentivesPage() {
   const [submittingPayout, setSubmittingPayout] = useState(false);
 
   const loadData = useCallback(async () => {
+    if (preset === 'custom' && (!appliedFrom || !appliedTo)) {
+      return;
+    }
     setLoading(true);
     try {
-      const res = await apiRequest<IncentivesResponse>(`/incentives/summary?month=${encodeURIComponent(month)}`);
+      const q = new URLSearchParams();
+      q.set('preset', preset);
+      if (preset === 'month') {
+        q.set('month', month);
+      } else if (preset === 'custom') {
+        q.set('from', appliedFrom);
+        q.set('to', appliedTo);
+      }
+      const res = await apiRequest<IncentivesResponse>(`/incentives/summary?${q.toString()}`);
       setData(res);
       setTiers(res.config?.incentiveTiers || []);
       setIncentiveMode(res.config?.incentiveMode || 'HIGHEST_TIER');
@@ -128,21 +154,11 @@ export default function IncentivesPage() {
     } finally {
       setLoading(false);
     }
-  }, [month]);
+  }, [preset, month, appliedFrom, appliedTo]);
 
   useEffect(() => {
     void loadData();
   }, [loadData]);
-
-  const sortedLeaderboard = useMemo(() => {
-    const list = data?.leaderboard || [];
-    const sorted = [...list].sort((a, b) =>
-      sortBy === 'count'
-        ? b.invoiceCount - a.invoiceCount || b.netSales - a.netSales
-        : b.netSales - a.netSales || b.invoiceCount - a.invoiceCount,
-    );
-    return sorted.map((item, idx) => ({ ...item, displayRank: idx + 1 }));
-  }, [data?.leaderboard, sortBy]);
 
   const handleSaveConfig = async () => {
     setSavingConfig(true);
@@ -190,7 +206,7 @@ export default function IncentivesPage() {
         method: 'POST',
         body: JSON.stringify({
           salesmanId: payingStaff.id,
-          month,
+          month: data?.month || month,
           tierReward: payingStaff.tierReward,
           itemReward: payingStaff.itemReward,
           totalAmount: amt,
@@ -211,37 +227,114 @@ export default function IncentivesPage() {
   };
 
   const mySummary = data?.mySummary;
+  const staffList = data?.leaderboard || [];
+  const periodLabel = data?.periodLabel || month;
 
   return (
     <div className="space-y-6 max-w-7xl mx-auto pb-14 text-foreground">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-border/80 pb-5">
-        <div>
-          <h1 className="text-2xl font-extrabold tracking-tight flex items-center gap-2.5">
-            <Trophy className="h-6 w-6 text-amber-500" />
-            {isSalesman ? 'My Sales Rank & Incentives' : 'Sales Staff Ranking & Incentives'}
-          </h1>
-          <p className="text-xs text-muted-foreground mt-1">
-            Guaranteed ₹500 per ₹1,00,000 net Tiles sales + per-item product rewards.
-          </p>
-        </div>
+      <div className="space-y-4 border-b border-border/80 pb-5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h1 className="text-2xl font-extrabold tracking-tight flex items-center gap-2.5">
+              <Trophy className="h-6 w-6 text-amber-500" />
+              {isSalesman ? 'My Sales Incentives' : 'Sales Incentives & Payouts'}
+            </h1>
+            <p className="text-xs text-muted-foreground mt-1">
+              Guaranteed ₹500 per ₹1,00,000 net Tiles sales + per-item product rewards across any timeframe.
+            </p>
+          </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <input
-            type="month"
-            value={month}
-            onChange={(e) => setMonth(e.target.value)}
-            className="px-3 py-1.5 rounded-xl bg-card border border-border text-xs font-semibold text-foreground focus:outline-none focus:border-primary"
-          />
           {canConfigure && (
             <Button
               variant="outline"
               onClick={() => setShowConfig((prev) => !prev)}
-              className="inline-flex items-center gap-1.5 text-xs font-bold rounded-xl"
+              className="inline-flex items-center gap-1.5 text-xs font-bold rounded-xl shrink-0"
             >
               <Settings2 className="h-3.5 w-3.5 text-primary" />
-              {showConfig ? 'Close Rules' : 'Configure Rules'}
+              {showConfig ? 'Close Rules' : 'Extra Target Slabs'}
             </Button>
+          )}
+        </div>
+
+        {/* Date Filter Toolbar */}
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center p-1 bg-muted/60 border border-border/80 rounded-2xl shadow-xs">
+            {(
+              [
+                { id: 'today', label: 'Today' },
+                { id: '7d', label: '7 Days' },
+                { id: '30d', label: '30 Days' },
+                { id: 'month', label: 'Month' },
+                { id: 'all', label: 'All Time' },
+              ] as const
+            ).map((p) => (
+              <button
+                key={p.id}
+                type="button"
+                onClick={() => setPreset(p.id)}
+                className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition ${
+                  preset === p.id
+                    ? 'bg-card text-foreground shadow-xs font-bold'
+                    : 'text-muted-foreground hover:text-foreground hover:bg-muted/50'
+                }`}
+              >
+                {p.label}
+              </button>
+            ))}
+            <button
+              type="button"
+              onClick={() => setPreset('custom')}
+              className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition flex items-center gap-1 ${
+                preset === 'custom'
+                  ? 'bg-card text-foreground shadow-xs font-bold'
+                  : 'text-muted-foreground hover:text-foreground hover:bg-muted/50'
+              }`}
+            >
+              <Calendar className="h-3 w-3" />
+              Custom
+            </button>
+          </div>
+
+          {preset === 'month' && (
+            <input
+              type="month"
+              value={month}
+              onChange={(e) => setMonth(e.target.value)}
+              className="px-3 py-1.5 rounded-xl bg-card border border-border text-xs font-semibold text-foreground focus:outline-none focus:border-primary"
+            />
+          )}
+
+          {preset === 'custom' && (
+            <div className="flex flex-wrap items-center gap-2">
+              <input
+                type="date"
+                value={customFrom}
+                onChange={(e) => setCustomFrom(e.target.value)}
+                className="px-2.5 py-1.5 rounded-xl bg-card border border-border text-xs text-foreground focus:outline-none focus:border-primary"
+              />
+              <span className="text-xs text-muted-foreground">to</span>
+              <input
+                type="date"
+                value={customTo}
+                onChange={(e) => setCustomTo(e.target.value)}
+                className="px-2.5 py-1.5 rounded-xl bg-card border border-border text-xs text-foreground focus:outline-none focus:border-primary"
+              />
+              <Button
+                size="sm"
+                onClick={() => {
+                  if (!customFrom || !customTo) {
+                    alert('Select both From and To dates');
+                    return;
+                  }
+                  setAppliedFrom(customFrom);
+                  setAppliedTo(customTo);
+                }}
+                className="text-xs font-bold rounded-xl"
+              >
+                Apply
+              </Button>
+            </div>
           )}
         </div>
       </div>
@@ -251,9 +344,9 @@ export default function IncentivesPage() {
         <div className="p-5 rounded-2xl border border-primary/30 bg-card shadow-md space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-border/60 pb-3">
             <div>
-              <h2 className="text-sm font-bold text-foreground">Monthly Sales Target Slabs</h2>
+              <h2 className="text-sm font-bold text-foreground">Optional Extra Tiles Target Slabs</h2>
               <p className="text-xs text-muted-foreground">
-                Example: Crossing ₹1,00,000 net sales awards ₹500. Per-item incentives are configured per product in{' '}
+                ₹500 per ₹1,00,000 Tiles sales is always active. Per-item incentives are configured on each product in{' '}
                 <Link href="/dashboard/products" className="text-primary font-semibold hover:underline">
                   Products
                 </Link>
@@ -286,12 +379,12 @@ export default function IncentivesPage() {
                       next[idx] = { ...next[idx], label: e.target.value };
                       setTiers(next);
                     }}
-                    placeholder="e.g. 1L Target"
+                    placeholder="e.g. Bonus Slab"
                     className="w-full px-2.5 py-1.5 rounded-lg border border-input bg-background text-xs"
                   />
                 </div>
                 <div className="sm:col-span-4">
-                  <label className="block text-[10px] font-semibold text-muted-foreground mb-0.5">Min Net Sales (₹)</label>
+                  <label className="block text-[10px] font-semibold text-muted-foreground mb-0.5">Min Tiles Net Sales (₹)</label>
                   <input
                     type="number"
                     min="0"
@@ -305,7 +398,7 @@ export default function IncentivesPage() {
                   />
                 </div>
                 <div className="sm:col-span-3">
-                  <label className="block text-[10px] font-semibold text-muted-foreground mb-0.5">Reward (₹)</label>
+                  <label className="block text-[10px] font-semibold text-muted-foreground mb-0.5">Extra Reward (₹)</label>
                   <input
                     type="number"
                     min="0"
@@ -339,13 +432,13 @@ export default function IncentivesPage() {
                 onClick={() =>
                   setTiers([
                     ...tiers,
-                    { id: `tier_${Date.now()}`, label: 'New Slab', minSales: 100000, rewardAmount: 500 },
+                    { id: `tier_${Date.now()}`, label: 'Extra Slab', minSales: 200000, rewardAmount: 500 },
                   ])
                 }
                 className="text-xs font-semibold rounded-xl"
               >
                 <Plus className="h-3.5 w-3.5 mr-1" />
-                Add Target Slab
+                Add Extra Slab
               </Button>
               <Button
                 type="button"
@@ -364,26 +457,26 @@ export default function IncentivesPage() {
       {loading ? (
         <div className="py-20 flex flex-col items-center justify-center gap-2 text-muted-foreground">
           <Loader2 className="h-7 w-7 animate-spin text-primary" />
-          <span className="text-xs">Calculating sales rankings & incentives...</span>
+          <span className="text-xs">Calculating incentives for {periodLabel}...</span>
         </div>
       ) : isSalesman ? (
-        /* SALESMAN PERSONAL VIEW */
+        /* SALESMAN PERSONAL HOLISTIC VIEW */
         mySummary ? (
           <div className="space-y-6">
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-              <div className="p-4 rounded-2xl border border-amber-500/30 bg-amber-500/5">
-                <span className="text-[11px] font-bold uppercase text-amber-600 dark:text-amber-400">Your Rank</span>
-                <div className="text-2xl font-black font-mono mt-1">
-                  #{mySummary.rank} <span className="text-xs font-normal text-muted-foreground">of {data?.totalStaffCount || 1}</span>
-                </div>
-                <span className="text-[11px] text-muted-foreground">{mySummary.invoiceCount} invoices raised</span>
+              <div className="p-4 rounded-2xl border border-border bg-card">
+                <span className="text-[11px] font-bold uppercase text-muted-foreground">Net Sales ({periodLabel})</span>
+                <div className="text-2xl font-black font-mono mt-1">{fmtINR(mySummary.netSales)}</div>
+                <span className="text-[11px] text-muted-foreground">
+                  {mySummary.invoiceCount} bills {mySummary.returnsTotal > 0 ? `• Returns: -${fmtINR(mySummary.returnsTotal)}` : ''}
+                </span>
               </div>
 
               <div className="p-4 rounded-2xl border border-border bg-card">
-                <span className="text-[11px] font-bold uppercase text-muted-foreground">Tiles Net Sales ({month})</span>
+                <span className="text-[11px] font-bold uppercase text-muted-foreground">Tiles Net Sales</span>
                 <div className="text-2xl font-black font-mono mt-1">{fmtINR(mySummary.tilesNetSales)}</div>
                 <span className="text-[11px] text-muted-foreground">
-                  Total Net: {fmtINR(mySummary.netSales)} • Tiles Bonus: {fmtINR(mySummary.tilesReward)}
+                  Tiles Slab (₹500/1L): {fmtINR(mySummary.tilesReward)}
                 </span>
               </div>
 
@@ -393,12 +486,12 @@ export default function IncentivesPage() {
                   {fmtINR(mySummary.totalEarned)}
                 </div>
                 <span className="text-[11px] text-muted-foreground">
-                  Tiles Slab: {fmtINR(mySummary.tierReward)} • Items: {fmtINR(mySummary.itemReward)}
+                  Tiles: {fmtINR(mySummary.tierReward)} • Items: {fmtINR(mySummary.itemReward)}
                 </span>
               </div>
 
               <div className="p-4 rounded-2xl border border-border bg-card">
-                <span className="text-[11px] font-bold uppercase text-muted-foreground">Payout Status</span>
+                <span className="text-[11px] font-bold uppercase text-muted-foreground">Paid / Balance</span>
                 <div className="text-2xl font-black font-mono mt-1">{fmtINR(mySummary.paidAmount)}</div>
                 <span className="text-[11px] text-muted-foreground">
                   Balance payable: {fmtINR(mySummary.balancePayable)}
@@ -432,7 +525,7 @@ export default function IncentivesPage() {
               <div className="p-4 border-b border-border/60 flex items-center justify-between">
                 <h3 className="text-sm font-bold flex items-center gap-2">
                   <Package className="h-4 w-4 text-primary" />
-                  Per-Item Incentives Earned ({month})
+                  Per-Item Incentives Earned ({periodLabel})
                 </h3>
                 <span className="text-xs font-mono font-bold text-emerald-600 dark:text-emerald-400">
                   {fmtINR(mySummary.itemReward)}
@@ -453,7 +546,7 @@ export default function IncentivesPage() {
                     {mySummary.itemBreakdown.length === 0 ? (
                       <tr>
                         <td colSpan={5} className="py-8 text-center text-muted-foreground">
-                          No incentivized items sold in {month}.
+                          No incentivized items sold in {periodLabel}.
                         </td>
                       </tr>
                     ) : (
@@ -476,58 +569,58 @@ export default function IncentivesPage() {
           </div>
         ) : (
           <div className="p-8 rounded-2xl border border-border bg-card text-center text-xs text-muted-foreground">
-            No sales data recorded for {month}.
+            No sales data recorded for {periodLabel}.
           </div>
         )
       ) : (
-        /* OWNER / ADMIN / ACCOUNTANT LEADERBOARD VIEW */
+        /* OWNER / ADMIN / ACCOUNTANT HOLISTIC VIEW */
         <div className="space-y-6">
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+          <div className="grid grid-cols-2 lg:grid-cols-6 gap-3.5">
             <div className="p-4 rounded-2xl border border-border bg-card">
-              <span className="text-[11px] font-bold uppercase text-muted-foreground">Total Staff Net Sales</span>
-              <div className="text-2xl font-black font-mono mt-1">{fmtINR(data?.totals?.totalNetSales)}</div>
+              <span className="text-[10px] font-bold uppercase text-muted-foreground">Net Sales</span>
+              <div className="text-xl font-black font-mono mt-1">{fmtINR(data?.totals?.totalNetSales)}</div>
+              <span className="text-[10px] text-muted-foreground">
+                Returns: -{fmtINR(data?.totals?.totalReturns)}
+              </span>
+            </div>
+            <div className="p-4 rounded-2xl border border-border bg-card">
+              <span className="text-[10px] font-bold uppercase text-muted-foreground">Tiles Net Sales</span>
+              <div className="text-xl font-black font-mono mt-1">{fmtINR(data?.totals?.totalTilesNetSales)}</div>
+              <span className="text-[10px] text-muted-foreground">Qualifies for ₹500/1L</span>
+            </div>
+            <div className="p-4 rounded-2xl border border-border bg-card">
+              <span className="text-[10px] font-bold uppercase text-muted-foreground">Tiles Slab Bonus</span>
+              <div className="text-xl font-black font-mono mt-1">{fmtINR(data?.totals?.totalTierReward)}</div>
+              <span className="text-[10px] text-muted-foreground">Per ₹1L Tiles</span>
+            </div>
+            <div className="p-4 rounded-2xl border border-border bg-card">
+              <span className="text-[10px] font-bold uppercase text-muted-foreground">Item Bonus</span>
+              <div className="text-xl font-black font-mono mt-1">{fmtINR(data?.totals?.totalItemReward)}</div>
+              <span className="text-[10px] text-muted-foreground">Per-unit rewards</span>
             </div>
             <div className="p-4 rounded-2xl border border-emerald-500/30 bg-emerald-500/5">
-              <span className="text-[11px] font-bold uppercase text-emerald-600 dark:text-emerald-400">Total Earned</span>
-              <div className="text-2xl font-black font-mono text-emerald-600 dark:text-emerald-400 mt-1">
+              <span className="text-[10px] font-bold uppercase text-emerald-600 dark:text-emerald-400">Total Earned</span>
+              <div className="text-xl font-black font-mono text-emerald-600 dark:text-emerald-400 mt-1">
                 {fmtINR(data?.totals?.totalEarned)}
               </div>
-            </div>
-            <div className="p-4 rounded-2xl border border-border bg-card">
-              <span className="text-[11px] font-bold uppercase text-muted-foreground">Total Paid Out</span>
-              <div className="text-2xl font-black font-mono mt-1">{fmtINR(data?.totals?.totalPaid)}</div>
+              <span className="text-[10px] text-muted-foreground">Paid: {fmtINR(data?.totals?.totalPaid)}</span>
             </div>
             <div className="p-4 rounded-2xl border border-amber-500/30 bg-amber-500/5">
-              <span className="text-[11px] font-bold uppercase text-amber-600 dark:text-amber-400">Balance Payable</span>
-              <div className="text-2xl font-black font-mono text-amber-600 dark:text-amber-400 mt-1">
+              <span className="text-[10px] font-bold uppercase text-amber-600 dark:text-amber-400">Balance Payable</span>
+              <div className="text-xl font-black font-mono text-amber-600 dark:text-amber-400 mt-1">
                 {fmtINR(data?.totals?.totalPayable)}
               </div>
+              <span className="text-[10px] text-muted-foreground">{periodLabel}</span>
             </div>
           </div>
 
           <div className="rounded-2xl border border-border bg-card overflow-hidden shadow-xs">
             <div className="p-4 border-b border-border/60 flex flex-wrap items-center justify-between gap-3">
               <div>
-                <h2 className="text-sm font-bold text-foreground">Leaderboard & Payouts ({month})</h2>
+                <h2 className="text-sm font-bold text-foreground">Staff Incentives Breakdown ({periodLabel})</h2>
                 <p className="text-xs text-muted-foreground">
-                  Ranks Salesmen, Admins, and Owners by net sales or invoice count.
+                  Includes Tiles slab incentives, per-item rewards (including earlier unsnapshotted invoices), and payouts.
                 </p>
-              </div>
-              <div className="flex items-center p-0.5 rounded-xl bg-muted/60 border border-border text-xs font-semibold">
-                <button
-                  type="button"
-                  onClick={() => setSortBy('amount')}
-                  className={`px-3 py-1 rounded-lg transition ${sortBy === 'amount' ? 'bg-card text-foreground shadow-xs' : 'text-muted-foreground'}`}
-                >
-                  Rank by Sales ₹
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setSortBy('count')}
-                  className={`px-3 py-1 rounded-lg transition ${sortBy === 'count' ? 'bg-card text-foreground shadow-xs' : 'text-muted-foreground'}`}
-                >
-                  Rank by No. of Sales
-                </button>
               </div>
             </div>
 
@@ -535,7 +628,6 @@ export default function IncentivesPage() {
               <table className="w-full text-left text-xs">
                 <thead className="bg-muted/40 text-muted-foreground uppercase text-[10px] border-b border-border/60">
                   <tr>
-                    <th className="py-3 px-4">Rank</th>
                     <th className="py-3 px-4">Staff</th>
                     <th className="py-3 px-4 text-center">Invoices</th>
                     <th className="py-3 px-4 text-right">Net Sales (Tiles)</th>
@@ -547,19 +639,18 @@ export default function IncentivesPage() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border/60">
-                  {sortedLeaderboard.length === 0 ? (
+                  {staffList.length === 0 ? (
                     <tr>
-                      <td colSpan={9} className="py-10 text-center text-muted-foreground">
-                        No sales staff activity found for {month}.
+                      <td colSpan={8} className="py-10 text-center text-muted-foreground">
+                        No sales staff activity found for {periodLabel}.
                       </td>
                     </tr>
                   ) : (
-                    sortedLeaderboard.map((s) => {
+                    staffList.map((s) => {
                       const isExpanded = expandedStaffId === s.id;
                       return (
                         <React.Fragment key={s.id}>
                           <tr className="hover:bg-muted/30 transition">
-                            <td className="py-3 px-4 font-mono font-bold">#{s.displayRank}</td>
                             <td className="py-3 px-4">
                               <div className="font-semibold text-foreground">{s.name}</div>
                               <div className="text-[10px] text-muted-foreground">{s.role} • {s.phone}</div>
@@ -609,7 +700,7 @@ export default function IncentivesPage() {
                           </tr>
                           {isExpanded && (
                             <tr className="bg-muted/20">
-                              <td colSpan={9} className="px-6 py-3">
+                              <td colSpan={8} className="px-6 py-3">
                                 <div className="text-[11px] font-bold text-muted-foreground mb-1.5">
                                   Per-Item Incentives Breakdown ({s.name})
                                 </div>
@@ -653,7 +744,7 @@ export default function IncentivesPage() {
             <div className="flex items-center justify-between border-b border-border/60 pb-3">
               <div>
                 <h3 className="text-sm font-bold">Pay Sales Incentive</h3>
-                <p className="text-xs text-muted-foreground">{payingStaff.name} • {month}</p>
+                <p className="text-xs text-muted-foreground">{payingStaff.name} • {periodLabel}</p>
               </div>
               <button onClick={() => setPayingStaff(null)} className="p-1 rounded-lg hover:bg-muted">
                 <X className="h-4 w-4" />
@@ -702,7 +793,7 @@ export default function IncentivesPage() {
                   type="text"
                   value={payoutNotes}
                   onChange={(e) => setPayoutNotes(e.target.value)}
-                  placeholder="e.g. Monthly target bonus"
+                  placeholder="e.g. Sales target bonus"
                   className="w-full px-3 py-2 rounded-xl border border-input bg-background text-xs"
                 />
               </div>

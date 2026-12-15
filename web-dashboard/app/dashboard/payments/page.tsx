@@ -41,6 +41,7 @@ import { CreditLedgerModal } from '@/components/payments/credit-ledger-modal';
 import { TablePagination } from '@/components/ui/table-pagination';
 import { InvoiceDetailsDrawer } from '@/components/invoices/invoice-details-drawer';
 import { PartyStatementDrawer } from '@/components/parties/party-statement-drawer';
+import { ReportDownloadModal } from '@/components/analytics/report-download-modal';
 import type { Party as PartyStatementType } from '@/components/parties/types';
 import { Invoice } from '@/components/invoices/types';
 import { useAuth } from '@/components/auth-provider';
@@ -149,7 +150,7 @@ export default function TransactionsPage() {
   const [appliedToDate, setAppliedToDate] = useState('');
   const [dayBookData, setDayBookData] = useState<DayBookResponse | null>(null);
   const [dayBookLoading, setDayBookLoading] = useState(false);
-  const [downloadingReport, setDownloadingReport] = useState(false);
+  const [showReportModal, setShowReportModal] = useState(false);
   const [isTillOpen, setIsTillOpen] = useState(false);
   const [ownedInvoiceIds, setOwnedInvoiceIds] = useState<Set<string> | null>(null);
 
@@ -374,34 +375,6 @@ export default function TransactionsPage() {
   }, [loadData]);
 
   // Load Day Book reconciliation data for selectedDate
-  const handleDownloadDayBookReport = async () => {
-    if (downloadingReport) return;
-    setDownloadingReport(true);
-    try {
-      const useRange =
-        datePreset === 'CUSTOM' && appliedFromDate && appliedToDate && appliedFromDate !== appliedToDate;
-      const query = useRange
-        ? `?from=${encodeURIComponent(appliedFromDate)}&to=${encodeURIComponent(appliedToDate)}`
-        : `?date=${encodeURIComponent(selectedDate)}`;
-      const filename = useRange
-        ? `Sales-Report-${appliedFromDate}-to-${appliedToDate}.pdf`
-        : `Daily-Report-${selectedDate}.pdf`;
-      const blob = await apiRequest<Blob>(`/analytics/daily-report-pdf${query}`);
-      const url = window.URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = filename;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      window.URL.revokeObjectURL(url);
-    } catch (err: unknown) {
-      alert((err as Error).message || 'Failed to download daily report');
-    } finally {
-      setDownloadingReport(false);
-    }
-  };
-
   const fetchDayBook = useCallback(async (date: string) => {
     setDayBookLoading(true);
     try {
@@ -871,17 +844,12 @@ export default function TransactionsPage() {
             {!isSalesman && (
               <button
                 type="button"
-                onClick={handleDownloadDayBookReport}
-                disabled={downloadingReport}
-                className="ml-1 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-primary text-primary-foreground text-[11px] font-bold hover:bg-primary/90 transition disabled:opacity-60"
-                title="Download Daily Sales & Transactions PDF"
+                onClick={() => setShowReportModal(true)}
+                className="ml-1 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-primary text-primary-foreground text-[11px] font-bold hover:bg-primary/90 transition"
+                title="Download Sales & Transactions PDF Report"
               >
-                {downloadingReport ? (
-                  <Loader2 className="h-3 w-3 animate-spin" />
-                ) : (
-                  <Download className="h-3 w-3" />
-                )}
-                PDF Report
+                <Download className="h-3 w-3" />
+                Report
               </button>
             )}
           </div>
@@ -1137,16 +1105,11 @@ export default function TransactionsPage() {
               </span>
               <Button
                 size="sm"
-                onClick={handleDownloadDayBookReport}
-                disabled={downloadingReport}
+                onClick={() => setShowReportModal(true)}
                 className="inline-flex items-center gap-1.5 text-xs font-bold rounded-[0.5rem]"
               >
-                {downloadingReport ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                ) : (
-                  <Download className="h-3.5 w-3.5" />
-                )}
-                Download Daily Report
+                <Download className="h-3.5 w-3.5" />
+                Download Report
               </Button>
             </div>
           </div>
@@ -2181,6 +2144,17 @@ export default function TransactionsPage() {
           </div>
         </div>
       )}
+
+      <ReportDownloadModal
+        isOpen={showReportModal}
+        onClose={() => setShowReportModal(false)}
+        initialFrom={
+          datePreset === 'CUSTOM' && appliedFromDate ? appliedFromDate : selectedDate
+        }
+        initialTo={
+          datePreset === 'CUSTOM' && appliedToDate ? appliedToDate : selectedDate
+        }
+      />
 </div>
   );
 }

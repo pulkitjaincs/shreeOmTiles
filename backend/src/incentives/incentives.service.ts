@@ -162,13 +162,110 @@ export class IncentivesService {
     };
   }
 
+  private getIstTodayStr(): string {
+    const nowIst = new Date(Date.now() + 330 * 60 * 1000);
+    return nowIst.toISOString().slice(0, 10);
+  }
+
+  private resolvePeriod(query?: {
+    month?: string;
+    preset?: string;
+    from?: string;
+    to?: string;
+  }): {
+    preset: string;
+    month: string;
+    periodLabel: string;
+    fromDate: string | null;
+    toDate: string | null;
+    startDate?: Date;
+    endDate?: Date;
+  } {
+    const currentMonth = this.getCurrentIstMonth();
+    const todayStr = this.getIstTodayStr();
+    const preset =
+      query?.preset ||
+      (query?.from && query?.to ? 'custom' : 'month');
+
+    if (preset === 'all') {
+      return {
+        preset: 'all',
+        month: currentMonth,
+        periodLabel: 'All Time',
+        fromDate: null,
+        toDate: null,
+      };
+    }
+
+    if (preset === 'today') {
+      return {
+        preset: 'today',
+        month: todayStr.slice(0, 7),
+        periodLabel: `Today (${todayStr})`,
+        fromDate: todayStr,
+        toDate: todayStr,
+        startDate: new Date(`${todayStr}T00:00:00.000+05:30`),
+        endDate: new Date(`${todayStr}T23:59:59.999+05:30`),
+      };
+    }
+
+    if (preset === '7d' || preset === '30d') {
+      const days = preset === '7d' ? 6 : 29;
+      const fromIst = new Date(Date.now() + 330 * 60 * 1000 - days * 86400000)
+        .toISOString()
+        .slice(0, 10);
+      return {
+        preset,
+        month: todayStr.slice(0, 7),
+        periodLabel: `${fromIst} to ${todayStr}`,
+        fromDate: fromIst,
+        toDate: todayStr,
+        startDate: new Date(`${fromIst}T00:00:00.000+05:30`),
+        endDate: new Date(`${todayStr}T23:59:59.999+05:30`),
+      };
+    }
+
+    if (preset === 'custom' && query?.from && query?.to) {
+      const f = /^\d{4}-\d{2}-\d{2}$/.test(query.from) ? query.from : todayStr;
+      const t = /^\d{4}-\d{2}-\d{2}$/.test(query.to) ? query.to : f;
+      const [normFrom, normTo] = f <= t ? [f, t] : [t, f];
+      return {
+        preset: 'custom',
+        month: normTo.slice(0, 7),
+        periodLabel: normFrom === normTo ? normFrom : `${normFrom} to ${normTo}`,
+        fromDate: normFrom,
+        toDate: normTo,
+        startDate: new Date(`${normFrom}T00:00:00.000+05:30`),
+        endDate: new Date(`${normTo}T23:59:59.999+05:30`),
+      };
+    }
+
+    const bounds = this.getIstMonthBounds(query?.month || currentMonth);
+    return {
+      preset: 'month',
+      month: bounds.month,
+      periodLabel: bounds.month,
+      fromDate: `${bounds.month}-01`,
+      toDate: bounds.endDate.toISOString().slice(0, 10),
+      startDate: bounds.startDate,
+      endDate: bounds.endDate,
+    };
+  }
+
   async getSummary(
-    monthQuery?: string,
+    query?: {
+      month?: string;
+      preset?: string;
+      from?: string;
+      to?: string;
+    },
     user?: { id: string; role: Role },
   ) {
-    const { month, startDate, endDate } = this.getIstMonthBounds(
-      monthQuery || this.getCurrentIstMonth(),
-    );
+    const period = this.resolvePeriod(query);
+    const { preset, month, periodLabel, fromDate, toDate, startDate, endDate } =
+      period;
+    const dateRangeFilter =
+      startDate && endDate ? { gte: startDate, lte: endDate } : undefined;
 
     const [setting, staff, invoices, refunds, payouts] = await Promise.all([
       this.prisma.companySetting.findUnique({ where: { id: 'default' } }),
@@ -183,7 +280,7 @@ export class IncentivesService {
       this.prisma.invoice.findMany({
         where: {
           status: { notIn: [InvoiceStatus.CANCELLED, InvoiceStatus.DRAFT] },
-          invoiceDate: { gte: startDate, lte: endDate },
+          ...(dateRangeFilter ? { invoiceDate: dateRangeFilter } : {}),
         },
         select: {
           id: true,
@@ -196,14 +293,22 @@ export class IncentivesService {
               qty: true,
               total: true,
               incentiveAmount: true,
-              product: { select: { id: true, name: true, unit: true, category: true } },
+              product: {
+                select: {
+                  id: true,
+                  name: true,
+                  unit: true,
+                  category: true,
+                  incentivePerUnit: true,
+                },
+              },
             },
           },
         },
       }),
       this.prisma.refundInvoice.findMany({
         where: {
-          createdAt: { gte: startDate, lte: endDate },
+          ...(dateRangeFilter ? { createdAt: dateRangeFilter } : {}),
         },
         select: {
           id: true,
@@ -216,13 +321,26 @@ export class IncentivesService {
               qty: true,
               total: true,
               incentiveDeducted: true,
-              product: { select: { id: true, name: true, unit: true, category: true } },
+              product: {
+                select: {
+                  id: true,
+                  name: true,
+                  unit: true,
+                  category: true,
+                  incentivePerUnit: true,
+                },
+              },
             },
           },
         },
       }),
       this.prisma.incentivePayout.findMany({
-        where: { month },
+        where:
+          preset === 'month'
+            ? { month }
+            : dateRangeFilter
+              ? { paidAt: dateRangeFilter }
+              : undefined,
         orderBy: { paidAt: 'desc' },
       }),
     ]);
@@ -274,7 +392,10 @@ export class IncentivesService {
           const lineRaw = Number(it.total || 0);
           acc.tilesGrossSales += invSub > 0 ? (lineRaw / invSub) * invTotal : lineRaw;
         }
-        const inc = Number(it.incentiveAmount || 0);
+        const snapInc = Number(it.incentiveAmount || 0);
+        const fallbackInc =
+          Number(it.qty || 0) * Number(it.product?.incentivePerUnit || 0);
+        const inc = snapInc > 0 ? snapInc : fallbackInc;
         if (!it.productId || inc <= 0) continue;
         const existing = acc.itemMap.get(it.productId) || {
           productId: it.productId,
@@ -302,7 +423,10 @@ export class IncentivesService {
         if (isTileCategory(it.product?.category)) {
           acc.tilesReturnsTotal += Number(it.total || 0);
         }
-        const ded = Number(it.incentiveDeducted || 0);
+        const snapDed = Number(it.incentiveDeducted || 0);
+        const fallbackDed =
+          Number(it.qty || 0) * Number(it.product?.incentivePerUnit || 0);
+        const ded = snapDed > 0 ? snapDed : fallbackDed;
         if (!it.productId || ded <= 0) continue;
         const existing = acc.itemMap.get(it.productId) || {
           productId: it.productId,
@@ -404,6 +528,10 @@ export class IncentivesService {
       const myEntry = rawEntries.find((e) => e.id === user.id) || null;
       return {
         month,
+        preset,
+        periodLabel,
+        fromDate,
+        toDate,
         config: { incentiveTiers: tiers, incentiveMode },
         mySummary: myEntry,
         totalStaffCount: rawEntries.length,
@@ -412,17 +540,36 @@ export class IncentivesService {
 
     const totals = rawEntries.reduce(
       (acc, e) => {
+        acc.totalGrossSales += e.grossSales;
+        acc.totalReturns += e.returnsTotal;
         acc.totalNetSales += e.netSales;
+        acc.totalTilesNetSales += e.tilesNetSales;
+        acc.totalTierReward += e.tierReward;
+        acc.totalItemReward += e.itemReward;
         acc.totalEarned += e.totalEarned;
         acc.totalPaid += e.paidAmount;
         acc.totalPayable += e.balancePayable;
         return acc;
       },
-      { totalNetSales: 0, totalEarned: 0, totalPaid: 0, totalPayable: 0 },
+      {
+        totalGrossSales: 0,
+        totalReturns: 0,
+        totalNetSales: 0,
+        totalTilesNetSales: 0,
+        totalTierReward: 0,
+        totalItemReward: 0,
+        totalEarned: 0,
+        totalPaid: 0,
+        totalPayable: 0,
+      },
     );
 
     return {
       month,
+      preset,
+      periodLabel,
+      fromDate,
+      toDate,
       config: { incentiveTiers: tiers, incentiveMode },
       leaderboard: rawEntries,
       totals,
