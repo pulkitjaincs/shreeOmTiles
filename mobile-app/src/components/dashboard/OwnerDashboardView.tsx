@@ -10,6 +10,7 @@ import {
 import { useTheme, useThemedStyles, ThemeColors } from '@/lib/theme-context';
 import { Header } from '@/components/ui/Header';
 import { Ionicons } from '@expo/vector-icons';
+import { downloadAndSharePdf } from '@/lib/pdf';
 import { DashboardData, DatePreset } from './types';
 
 // Shared Components
@@ -95,14 +96,37 @@ export function OwnerDashboardView({
               Real-time sales, collections, driver handovers & staff performance.
             </Text>
           </View>
-          <TouchableOpacity
-            style={styles.newInvoiceBtn}
-            onPress={() => router.push('/(tabs)/invoices')}
-            activeOpacity={0.8}
-          >
-            <Ionicons name="add" size={16} color={colors.primaryForeground} />
-            <Text style={styles.newInvoiceBtnText}>New Invoice</Text>
-          </TouchableOpacity>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+            <TouchableOpacity
+              style={[styles.newInvoiceBtn, { backgroundColor: colors.cardElevated, borderWidth: 1, borderColor: colors.border }]}
+              onPress={() => {
+                const istToday = new Date(Date.now() + 330 * 60 * 1000).toISOString().slice(0, 10);
+                let query = `?date=${istToday}`;
+                let fname = `Daily-Report-${istToday}`;
+                if (preset === 'custom' && dateFrom && dateTo) {
+                  query = `?from=${encodeURIComponent(dateFrom)}&to=${encodeURIComponent(dateTo)}`;
+                  fname = `Sales-Report-${dateFrom}-to-${dateTo}`;
+                } else if (preset === 'month') {
+                  const m = istToday.slice(0, 7);
+                  query = `?from=${m}-01&to=${istToday}`;
+                  fname = `Sales-Report-${m}`;
+                }
+                void downloadAndSharePdf(`/analytics/daily-report-pdf${query}`, fname);
+              }}
+              activeOpacity={0.8}
+            >
+              <Ionicons name="download-outline" size={15} color={colors.primary} />
+              <Text style={[styles.newInvoiceBtnText, { color: colors.text }]}>Report</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={styles.newInvoiceBtn}
+              onPress={() => router.push('/(tabs)/invoices')}
+              activeOpacity={0.8}
+            >
+              <Ionicons name="add" size={16} color={colors.primaryForeground} />
+              <Text style={styles.newInvoiceBtnText}>New Invoice</Text>
+            </TouchableOpacity>
+          </View>
         </View>
 
         {/* Date Filter Bar with custom date inputs */}

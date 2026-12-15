@@ -24,6 +24,7 @@ import {
   X,
   ChevronDown,
   ChevronUp,
+  Download,
 } from 'lucide-react';
 import { buildCustomerDuesReminderUrl } from '@/lib/whatsapp';
 import { PaymentStatsGrid } from '@/components/payments/payment-stats-grid';
@@ -148,6 +149,7 @@ export default function TransactionsPage() {
   const [appliedToDate, setAppliedToDate] = useState('');
   const [dayBookData, setDayBookData] = useState<DayBookResponse | null>(null);
   const [dayBookLoading, setDayBookLoading] = useState(false);
+  const [downloadingReport, setDownloadingReport] = useState(false);
   const [isTillOpen, setIsTillOpen] = useState(false);
   const [ownedInvoiceIds, setOwnedInvoiceIds] = useState<Set<string> | null>(null);
 
@@ -372,6 +374,34 @@ export default function TransactionsPage() {
   }, [loadData]);
 
   // Load Day Book reconciliation data for selectedDate
+  const handleDownloadDayBookReport = async () => {
+    if (downloadingReport) return;
+    setDownloadingReport(true);
+    try {
+      const useRange =
+        datePreset === 'CUSTOM' && appliedFromDate && appliedToDate && appliedFromDate !== appliedToDate;
+      const query = useRange
+        ? `?from=${encodeURIComponent(appliedFromDate)}&to=${encodeURIComponent(appliedToDate)}`
+        : `?date=${encodeURIComponent(selectedDate)}`;
+      const filename = useRange
+        ? `Sales-Report-${appliedFromDate}-to-${appliedToDate}.pdf`
+        : `Daily-Report-${selectedDate}.pdf`;
+      const blob = await apiRequest<Blob>(`/analytics/daily-report-pdf${query}`);
+      const url = window.URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      window.URL.revokeObjectURL(url);
+    } catch (err: unknown) {
+      alert((err as Error).message || 'Failed to download daily report');
+    } finally {
+      setDownloadingReport(false);
+    }
+  };
+
   const fetchDayBook = useCallback(async (date: string) => {
     setDayBookLoading(true);
     try {
@@ -838,6 +868,22 @@ export default function TransactionsPage() {
             >
               <ArrowRight className="h-3.5 w-3.5" />
             </button>
+            {!isSalesman && (
+              <button
+                type="button"
+                onClick={handleDownloadDayBookReport}
+                disabled={downloadingReport}
+                className="ml-1 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-primary text-primary-foreground text-[11px] font-bold hover:bg-primary/90 transition disabled:opacity-60"
+                title="Download Daily Sales & Transactions PDF"
+              >
+                {downloadingReport ? (
+                  <Loader2 className="h-3 w-3 animate-spin" />
+                ) : (
+                  <Download className="h-3 w-3" />
+                )}
+                PDF Report
+              </button>
+            )}
           </div>
         )}
       </div>
@@ -1089,6 +1135,19 @@ export default function TransactionsPage() {
               <span className="text-xs font-mono font-bold text-foreground bg-muted px-3 py-1 rounded-[0.5rem] border border-border/60">
                 {combinedDayBookEntries.length} Transactions
               </span>
+              <Button
+                size="sm"
+                onClick={handleDownloadDayBookReport}
+                disabled={downloadingReport}
+                className="inline-flex items-center gap-1.5 text-xs font-bold rounded-[0.5rem]"
+              >
+                {downloadingReport ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Download className="h-3.5 w-3.5" />
+                )}
+                Download Daily Report
+              </Button>
             </div>
           </div>
 

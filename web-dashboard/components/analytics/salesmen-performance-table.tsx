@@ -2,7 +2,7 @@
 
 import React, { useState, useMemo } from 'react';
 import Link from 'next/link';
-import { Users, Search } from 'lucide-react';
+import { Users, Search, Trophy } from 'lucide-react';
 import { SalesmanPerformance } from './types';
 
 interface SalesmenPerformanceTableProps {
@@ -13,6 +13,7 @@ export function SalesmenPerformanceTable({
   salesmenPerformance,
 }: SalesmenPerformanceTableProps) {
   const [salesmanSearch, setSalesmanSearch] = useState('');
+  const [sortBy, setSortBy] = useState<'amount' | 'count'>('amount');
 
   const formatCurrency = (val: number = 0) => {
     return `₹${Math.round(val).toLocaleString('en-IN')}`;
@@ -20,12 +21,18 @@ export function SalesmenPerformanceTable({
 
   const filteredSalesmen = useMemo(() => {
     if (!salesmenPerformance) return [];
-    if (!salesmanSearch.trim()) return salesmenPerformance;
-    const q = salesmanSearch.toLowerCase();
-    return salesmenPerformance.filter(
-      (s) => s.name.toLowerCase().includes(q) || s.phone.includes(q)
+    const sorted = [...salesmenPerformance].sort((a, b) =>
+      sortBy === 'count'
+        ? b.invoiceCount - a.invoiceCount || b.totalSales - a.totalSales
+        : b.totalSales - a.totalSales || b.invoiceCount - a.invoiceCount,
     );
-  }, [salesmenPerformance, salesmanSearch]);
+    const ranked = sorted.map((s, idx) => ({ ...s, displayRank: idx + 1 }));
+    if (!salesmanSearch.trim()) return ranked;
+    const q = salesmanSearch.toLowerCase();
+    return ranked.filter(
+      (s) => s.name.toLowerCase().includes(q) || s.phone.includes(q),
+    );
+  }, [salesmenPerformance, salesmanSearch, sortBy]);
 
   const totalStaffSales = useMemo(() => {
     if (!salesmenPerformance) return 1;
@@ -46,7 +53,31 @@ export function SalesmenPerformanceTable({
           </p>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <div className="flex items-center p-0.5 rounded-xl bg-muted/60 border border-border text-[11px] font-semibold">
+            <button
+              type="button"
+              onClick={() => setSortBy('amount')}
+              className={`px-2.5 py-1 rounded-lg transition ${
+                sortBy === 'amount'
+                  ? 'bg-card text-foreground shadow-xs'
+                  : 'text-muted-foreground hover:text-foreground'
+              }`}
+            >
+              By Sales ₹
+            </button>
+            <button
+              type="button"
+              onClick={() => setSortBy('count')}
+              className={`px-2.5 py-1 rounded-lg transition ${
+                sortBy === 'count'
+                  ? 'bg-card text-foreground shadow-xs'
+                  : 'text-muted-foreground hover:text-foreground'
+              }`}
+            >
+              By Invoices
+            </button>
+          </div>
           <div className="relative">
             <Search className="h-3.5 w-3.5 absolute left-3 top-2.5 text-muted-foreground pointer-events-none" />
             <input
@@ -54,14 +85,15 @@ export function SalesmenPerformanceTable({
               placeholder="Search staff..."
               value={salesmanSearch}
               onChange={(e) => setSalesmanSearch(e.target.value)}
-              className="pl-8 pr-3 py-1.5 rounded-xl bg-muted/40 border border-border text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-primary w-44 sm:w-48"
+              className="pl-8 pr-3 py-1.5 rounded-xl bg-muted/40 border border-border text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-primary w-40 sm:w-44"
             />
           </div>
           <Link
-            href="/dashboard/users"
-            className="text-xs font-semibold text-primary hover:underline inline-flex items-center gap-1 shrink-0"
+            href="/dashboard/incentives"
+            className="text-xs font-semibold text-emerald-600 dark:text-emerald-400 hover:underline inline-flex items-center gap-1 shrink-0"
           >
-            Manage Staff &rarr;
+            <Trophy className="h-3.5 w-3.5" />
+            Incentives &rarr;
           </Link>
         </div>
       </div>
@@ -71,6 +103,7 @@ export function SalesmenPerformanceTable({
         <table className="w-full text-left text-xs text-foreground">
           <thead className="bg-muted/50 font-semibold uppercase tracking-wider text-muted-foreground border-b border-border/80">
             <tr>
+              <th className="py-3 px-4 w-16">Rank</th>
               <th className="py-3 px-4">Sales Person</th>
               <th className="py-3 px-4">Role</th>
               <th className="py-3 px-4 text-center">Invoices Raised</th>
@@ -82,15 +115,28 @@ export function SalesmenPerformanceTable({
           <tbody className="divide-y divide-border/80">
             {filteredSalesmen.length === 0 ? (
               <tr>
-                <td colSpan={6} className="text-center py-6 text-muted-foreground">
+                <td colSpan={7} className="text-center py-6 text-muted-foreground">
                   No sales personnel match your criteria.
                 </td>
               </tr>
             ) : (
               filteredSalesmen.map((salesman) => {
                 const sharePct = Math.round((salesman.totalSales / totalStaffSales) * 100);
+                const rankBadgeClass =
+                  salesman.displayRank === 1
+                    ? 'bg-amber-500/15 text-amber-600 dark:text-amber-400 border-amber-500/30'
+                    : salesman.displayRank === 2
+                    ? 'bg-slate-400/15 text-slate-600 dark:text-slate-300 border-slate-400/30'
+                    : salesman.displayRank === 3
+                    ? 'bg-orange-500/15 text-orange-600 dark:text-orange-400 border-orange-500/30'
+                    : 'bg-muted text-muted-foreground border-border';
                 return (
                   <tr key={salesman.id} className="hover:bg-muted/40 transition-colors">
+                    <td className="py-3 px-4">
+                      <span className={`inline-flex items-center justify-center px-2 py-0.5 rounded-full text-[11px] font-bold border font-mono ${rankBadgeClass}`}>
+                        #{salesman.displayRank}
+                      </span>
+                    </td>
                     <td className="py-3 px-4">
                       <div className="flex items-center gap-2.5">
                         <div className="h-7 w-7 rounded-xl bg-primary/10 text-primary font-bold flex items-center justify-center text-xs border border-primary/20">

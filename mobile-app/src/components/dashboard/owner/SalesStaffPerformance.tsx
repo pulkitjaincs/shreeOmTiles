@@ -24,16 +24,27 @@ export function SalesStaffPerformance({
   const { colors } = useTheme();
   const styles = useThemedStyles(createStyles);
   const [search, setSearch] = useState('');
+  const [sortBy, setSortBy] = useState<'amount' | 'count'>('amount');
 
   const filteredSalesmen = useMemo(() => {
-    if (!search.trim()) return salesmen;
+    const sorted = [...salesmen].sort((a, b) => {
+      const aCount = a.invoiceCount ?? a.invoicesCount ?? 0;
+      const bCount = b.invoiceCount ?? b.invoicesCount ?? 0;
+      const aTotal = Number(a.totalSales) || 0;
+      const bTotal = Number(b.totalSales) || 0;
+      return sortBy === 'count'
+        ? bCount - aCount || bTotal - aTotal
+        : bTotal - aTotal || bCount - aCount;
+    });
+    const ranked = sorted.map((s, idx) => ({ ...s, displayRank: idx + 1 }));
+    if (!search.trim()) return ranked;
     const q = search.toLowerCase();
-    return salesmen.filter(
+    return ranked.filter(
       (s) =>
         (s.name || s.salesmanName || '').toLowerCase().includes(q) ||
         (s.phone || '').includes(q),
     );
-  }, [salesmen, search]);
+  }, [salesmen, search, sortBy]);
 
   const totalStaffSales = useMemo(() => {
     const sum = salesmen.reduce((acc, s) => acc + (Number(s.totalSales) || 0), 0);
@@ -49,11 +60,28 @@ export function SalesStaffPerformance({
           <Text style={styles.title}>Sales Staff Overview ({salesmen.length})</Text>
           <Text style={styles.sub}>Staff sales volume, ticket average & market share</Text>
         </View>
-        {onManageStaff ? (
-          <TouchableOpacity onPress={onManageStaff}>
-            <Text style={styles.link}>Manage Staff →</Text>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+          <TouchableOpacity
+            onPress={() => setSortBy(sortBy === 'amount' ? 'count' : 'amount')}
+            style={{
+              paddingHorizontal: 8,
+              paddingVertical: 4,
+              borderRadius: 8,
+              borderWidth: 1,
+              borderColor: colors.border,
+              backgroundColor: colors.cardElevated,
+            }}
+          >
+            <Text style={{ fontSize: 10, fontWeight: '700', color: colors.primary }}>
+              {sortBy === 'amount' ? 'Rank: Sales ₹' : 'Rank: Bills'}
+            </Text>
           </TouchableOpacity>
-        ) : null}
+          {onManageStaff ? (
+            <TouchableOpacity onPress={onManageStaff}>
+              <Text style={styles.link}>Staff →</Text>
+            </TouchableOpacity>
+          ) : null}
+        </View>
       </View>
 
       {/* Search Input (shows if > 2 staff) */}
@@ -99,6 +127,29 @@ export function SalesStaffPerformance({
                 </View>
                 <View style={{ flex: 1, marginRight: 8 }}>
                   <View style={styles.nameRow}>
+                    <View
+                      style={{
+                        paddingHorizontal: 6,
+                        paddingVertical: 1,
+                        borderRadius: 6,
+                        backgroundColor:
+                          s.displayRank === 1
+                            ? 'rgba(245,158,11,0.18)'
+                            : s.displayRank === 2
+                            ? 'rgba(148,163,184,0.2)'
+                            : 'rgba(16,185,129,0.12)',
+                      }}
+                    >
+                      <Text
+                        style={{
+                          fontSize: 10,
+                          fontWeight: '800',
+                          color: s.displayRank === 1 ? '#D97706' : colors.text,
+                        }}
+                      >
+                        #{s.displayRank}
+                      </Text>
+                    </View>
                     <Text style={styles.name} numberOfLines={1} ellipsizeMode="tail">
                       {staffName}
                     </Text>

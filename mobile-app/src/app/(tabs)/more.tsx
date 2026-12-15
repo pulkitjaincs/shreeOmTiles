@@ -37,6 +37,7 @@ import { DayBookView } from '@/components/day-book/DayBookView';
 import { QuotationsView } from '@/components/quotations/QuotationsView';
 import { PurchasesView } from '@/components/purchases/PurchasesView';
 import { ExpensesView } from '@/components/expenses/ExpensesView';
+import { IncentivesView } from '@/components/incentives/IncentivesView';
 export default function MoreScreen() {
   const { user, logout, updateUser } = useAuth();
   const router = useRouter();
@@ -50,7 +51,7 @@ export default function MoreScreen() {
   const canViewFinances = isDirector || isAdmin || isAccountant;
 
   const [activeSection, setActiveSection] = useState<
-    'MENU' | 'PARTIES' | 'STAFF' | 'SETTINGS' | 'DAY_BOOK' | 'QUOTATIONS' | 'PURCHASES' | 'EXPENSES'
+    'MENU' | 'PARTIES' | 'STAFF' | 'SETTINGS' | 'DAY_BOOK' | 'QUOTATIONS' | 'PURCHASES' | 'EXPENSES' | 'INCENTIVES'
   >('MENU');
 
   // Handle hardware & gesture back button inside More screen
@@ -440,6 +441,8 @@ export default function MoreScreen() {
         return 'Inward Purchases';
       case 'EXPENSES':
         return 'Business Expenses';
+      case 'INCENTIVES':
+        return isSalesman ? 'My Rank & Incentives' : 'Ranking & Incentives';
       case 'STAFF':
         return 'Staff Roster & Roles';
       case 'SETTINGS':
@@ -461,6 +464,8 @@ export default function MoreScreen() {
         return 'Vendor POs & stock increment';
       case 'EXPENSES':
         return 'Daily cash & digital outflows';
+      case 'INCENTIVES':
+        return 'Sales leaderboard, target slabs & item rewards';
       case 'STAFF':
         return 'Team Permissions & Access';
       case 'SETTINGS':
@@ -599,6 +604,28 @@ export default function MoreScreen() {
               </TouchableOpacity>
             ) : null}
 
+
+            {/* 5b. Sales Ranking & Incentives */}
+            {(canViewFinances || isSalesman) ? (
+              <TouchableOpacity
+                style={styles.menuItem}
+                onPress={() => setActiveSection('INCENTIVES')}
+                activeOpacity={0.7}
+              >
+                <View style={[styles.menuIconCircle, { backgroundColor: '#F59E0B' }]}>
+                  <Ionicons name="trophy-outline" size={20} color="#FFFFFF" />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.menuItemTitle}>
+                    {isSalesman ? 'My Rank & Incentives' : 'Sales Ranking & Incentives'}
+                  </Text>
+                  <Text style={styles.menuItemSub}>
+                    Monthly leaderboard, target slabs & per-item rewards
+                  </Text>
+                </View>
+                <Ionicons name="chevron-forward" size={18} color={colors.textTertiary} />
+              </TouchableOpacity>
+            ) : null}
 
             {/* 3. Staff Management (Director only) */}
             {isDirector ? (
@@ -852,6 +879,11 @@ export default function MoreScreen() {
         {/* VIEW 9: EXPENSES                                                          */}
         {/* ========================================================================= */}
         {activeSection === 'EXPENSES' ? <ExpensesView /> : null}
+
+        {/* ========================================================================= */}
+        {/* VIEW 10: INCENTIVES & RANKING                                             */}
+        {/* ========================================================================= */}
+        {activeSection === 'INCENTIVES' ? <IncentivesView /> : null}
       </ScrollView>
       )}
       </SectionErrorBoundary>

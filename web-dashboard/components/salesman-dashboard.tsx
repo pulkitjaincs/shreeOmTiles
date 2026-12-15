@@ -15,6 +15,7 @@ import {
   Clock,
   Sparkles,
   ShieldAlert,
+  Trophy,
 } from 'lucide-react';
 
 export interface SalesmanRecentInvoice {
@@ -194,6 +195,14 @@ export default function SalesmanDashboard({
           </div>
 
           {/* Action Buttons */}
+          <Link
+            href="/dashboard/incentives"
+            className="inline-flex items-center gap-1.5 bg-amber-500/10 hover:bg-amber-500/20 text-amber-600 dark:text-amber-400 border border-amber-500/30 text-[0.75rem] font-bold px-3.5 py-2 rounded-[0.75rem] transition active:scale-95"
+          >
+            <Trophy className="h-4 w-4" />
+            My Incentives
+          </Link>
+
           <Link
             href="/dashboard/invoices"
             className="inline-flex items-center gap-1.5 bg-primary hover:bg-primary/90 text-primary-foreground text-[0.75rem] font-bold px-4 py-2 rounded-[0.75rem] shadow-sm transition active:scale-95"

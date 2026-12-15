@@ -350,6 +350,23 @@ export class InvoicesService {
       };
 
       // 2. Validate & Decrement Stock for all line items
+      const productIdsForIncentive = Array.from(
+        new Set(
+          calculatedItems
+            .map((i) => i.productId)
+            .filter((id): id is string => Boolean(id)),
+        ),
+      );
+      const incentiveProducts = productIdsForIncentive.length
+        ? await tx.product.findMany({
+            where: { id: { in: productIdsForIncentive } },
+            select: { id: true, incentivePerUnit: true },
+          })
+        : [];
+      const incentiveRateMap = new Map(
+        incentiveProducts.map((p) => [p.id, Number(p.incentivePerUnit || 0)]),
+      );
+
       const allocatedInvoiceItems: Prisma.InvoiceItemUncheckedCreateWithoutInvoiceInput[] =
         [];
       const pendingAuditLogs: Array<{
@@ -470,6 +487,9 @@ export class InvoicesService {
         }
 
         // Single unified commercial line item on the invoice
+        const itemIncentiveRate = item.productId
+          ? (incentiveRateMap.get(item.productId) ?? 0)
+          : 0;
         allocatedInvoiceItems.push({
           productId: item.productId,
           warehouseId: null,
@@ -478,6 +498,9 @@ export class InvoicesService {
           unitPrice: new Prisma.Decimal(item.unitPrice.toFixed(2)),
           discount: new Prisma.Decimal((item.discount || 0).toFixed(2)),
           total: new Prisma.Decimal(item.total.toFixed(2)),
+          incentiveAmount: new Prisma.Decimal(
+            (item.qty * itemIncentiveRate).toFixed(2),
+          ),
         });
       }
 
@@ -1288,6 +1311,9 @@ export class InvoicesService {
           unitPrice: new Prisma.Decimal(item.unitPrice.toFixed(2)),
           taxRate: new Prisma.Decimal(taxRate.toFixed(2)),
           total: new Prisma.Decimal(lineTotal.toFixed(2)),
+          incentiveDeducted: new Prisma.Decimal(
+            (item.qty * Number(product?.incentivePerUnit || 0)).toFixed(2),
+          ),
         });
       }
 
@@ -1673,6 +1699,9 @@ export class InvoicesService {
           unitPrice: new Prisma.Decimal(item.unitPrice.toFixed(2)),
           taxRate: new Prisma.Decimal(lineTaxRate.toFixed(2)),
           total: new Prisma.Decimal((lineTotal + lineTax).toFixed(2)),
+          incentiveDeducted: new Prisma.Decimal(
+            (item.qty * Number(product?.incentivePerUnit || 0)).toFixed(2),
+          ),
         });
       }
 
@@ -2225,6 +2254,26 @@ export class InvoicesService {
       }
 
       // 3. Validate & Decrement Stock for all updated line items
+      const updateProductIds = Array.from(
+        new Set(
+          calculatedItems
+            .map((i) => i.productId)
+            .filter((id): id is string => Boolean(id)),
+        ),
+      );
+      const updateIncentiveProducts = updateProductIds.length
+        ? await tx.product.findMany({
+            where: { id: { in: updateProductIds } },
+            select: { id: true, incentivePerUnit: true },
+          })
+        : [];
+      const updateIncentiveRateMap = new Map(
+        updateIncentiveProducts.map((p) => [
+          p.id,
+          Number(p.incentivePerUnit || 0),
+        ]),
+      );
+
       const allocatedInvoiceItems: Prisma.InvoiceItemUncheckedCreateWithoutInvoiceInput[] =
         [];
       const pendingAuditLogs: Array<{
@@ -2341,6 +2390,9 @@ export class InvoicesService {
           remainingQty = 0;
         }
 
+        const updateItemIncentiveRate = item.productId
+          ? (updateIncentiveRateMap.get(item.productId) ?? 0)
+          : 0;
         allocatedInvoiceItems.push({
           productId: item.productId,
           warehouseId: null,
@@ -2349,6 +2401,9 @@ export class InvoicesService {
           unitPrice: new Prisma.Decimal(item.unitPrice.toFixed(2)),
           discount: new Prisma.Decimal((item.discount || 0).toFixed(2)),
           total: new Prisma.Decimal(item.total.toFixed(2)),
+          incentiveAmount: new Prisma.Decimal(
+            (item.qty * updateItemIncentiveRate).toFixed(2),
+          ),
         });
       }
 

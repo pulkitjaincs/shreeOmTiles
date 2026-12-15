@@ -118,6 +118,8 @@ model User {
   purchases         Purchase[]        @relation("UserPurchases")
   quotations        Quotation[]       @relation("UserQuotations")
   expenses          Expense[]         @relation("UserExpenses")
+  incentivePayouts  IncentivePayout[] @relation("SalesmanIncentivePayouts")
+  paidIncentives    IncentivePayout[] @relation("PaidIncentives")
 
   @@index([role, isActive])
   @@index([createdAt])
@@ -143,9 +145,10 @@ model Product {
   name          String
   attributes    Json           @default("{}") // JSONB in postgres
   hsnCode       String?
-  unit          String         @default("box") // box, sqft, piece, set
-  minStockAlert Int            @default(10)
-  isActive      Boolean        @default(true)
+  unit             String         @default("box") // box, sqft, piece, set
+  minStockAlert    Int            @default(10)
+  incentivePerUnit Decimal        @default(0) @db.Decimal(12, 2)
+  isActive         Boolean        @default(true)
   createdAt     DateTime       @default(now())
   updatedAt     DateTime       @updatedAt
   
@@ -262,11 +265,12 @@ model InvoiceItem {
   warehouseId String?
   warehouse   Warehouse? @relation(fields: [warehouseId], references: [id], onDelete: SetNull)
   batchNo     String?
-  qty         Decimal    @default(1) @db.Decimal(12, 2)
-  unitPrice   Decimal    @db.Decimal(12, 2)
-  discount    Decimal    @default(0) @db.Decimal(12, 2)
-  total       Decimal    @default(0) @db.Decimal(12, 2)
-  createdAt   DateTime   @default(now())
+  qty             Decimal    @default(1) @db.Decimal(12, 2)
+  unitPrice       Decimal    @db.Decimal(12, 2)
+  discount        Decimal    @default(0) @db.Decimal(12, 2)
+  total           Decimal    @default(0) @db.Decimal(12, 2)
+  incentiveAmount Decimal    @default(0) @db.Decimal(12, 2)
+  createdAt       DateTime   @default(now())
 
   @@index([invoiceId])
   @@index([productId])
@@ -446,10 +450,11 @@ model RefundInvoiceItem {
   batchNo         String?
   customItemName  String?
   qty             Decimal       @default(1) @db.Decimal(12, 2)
-  unitPrice       Decimal       @db.Decimal(12, 2)
-  taxRate         Decimal       @default(18) @db.Decimal(5, 2)
-  total           Decimal       @default(0) @db.Decimal(12, 2)
-  createdAt       DateTime      @default(now())
+  unitPrice         Decimal       @db.Decimal(12, 2)
+  taxRate           Decimal       @default(18) @db.Decimal(5, 2)
+  total             Decimal       @default(0) @db.Decimal(12, 2)
+  incentiveDeducted Decimal       @default(0) @db.Decimal(12, 2)
+  createdAt         DateTime      @default(now())
 
   @@index([refundInvoiceId])
   @@index([productId])
@@ -457,11 +462,37 @@ model RefundInvoiceItem {
 }
 
 model CompanySetting {
-  id           String   @id @default("default")
-  upiId        String?
-  merchantName String?  @default("Shree Om Tiles")
-  upiAccounts  Json?    @default("[]")
-  updatedAt    DateTime @updatedAt
+  id             String   @id @default("default")
+  upiId          String?
+  merchantName   String?  @default("Shree Om Tiles")
+  upiAccounts    Json?    @default("[]")
+  incentiveTiers Json?    @default("[]")
+  incentiveMode  String   @default("HIGHEST_TIER")
+  updatedAt      DateTime @updatedAt
+}
+
+model IncentivePayout {
+  id                   String       @id @default(uuid())
+  salesmanId           String
+  salesman             User         @relation("SalesmanIncentivePayouts", fields: [salesmanId], references: [id], onDelete: Cascade)
+  month                String       // "YYYY-MM"
+  tierReward           Decimal      @default(0) @db.Decimal(12, 2)
+  itemReward           Decimal      @default(0) @db.Decimal(12, 2)
+  totalAmount          Decimal      @default(0) @db.Decimal(12, 2)
+  netSalesSnapshot     Decimal      @default(0) @db.Decimal(12, 2)
+  invoiceCountSnapshot Int          @default(0)
+  status               String       @default("PAID")
+  paidMode             PaymentMode?
+  paidAt               DateTime     @default(now())
+  expenseId            String?
+  paidById             String?
+  paidBy               User?        @relation("PaidIncentives", fields: [paidById], references: [id], onDelete: SetNull)
+  notes                String?
+  createdAt            DateTime     @default(now())
+  updatedAt            DateTime     @updatedAt
+
+  @@index([salesmanId, month])
+  @@index([month])
 }
 
 // ---------------- NEW PROCUREMENT & VYAPAR MODELS ----------------

@@ -9,6 +9,8 @@ import {
   X,
   Calendar,
   CheckCircle,
+  Download,
+  Loader2,
 } from 'lucide-react';
 import DriverDashboard from '@/components/driver-dashboard';
 import SalesmanDashboard from '@/components/salesman-dashboard';
@@ -27,9 +29,14 @@ export default function DashboardPage() {
   const [data, setData] = useState<DashboardData | null>(null);
   const [loading, setLoading] = useState(true);
   const [preset, setPreset] = useState<DatePreset>('all');
+  const [selectedMonth, setSelectedMonth] = useState(() => {
+    const nowIst = new Date(Date.now() + 330 * 60 * 1000);
+    return nowIst.toISOString().slice(0, 7);
+  });
   const [customFrom, setCustomFrom] = useState('');
   const [customTo, setCustomTo] = useState('');
   const [collectingId, setCollectingId] = useState<string | null>(null);
+  const [downloadingReport, setDownloadingReport] = useState(false);
   const [successBanner, setSuccessBanner] = useState<string | null>(null);
 
   const isDriver = user?.role === 'DRIVER';
@@ -43,7 +50,9 @@ export default function DashboardPage() {
     ) => {
       try {
         let queryUrl = `/analytics/dashboard?preset=${selectedPreset}`;
-        if (selectedPreset === 'custom' && customRange) {
+        if (selectedPreset === 'month') {
+          queryUrl = `/analytics/dashboard?preset=month&month=${encodeURIComponent(selectedMonth)}`;
+        } else if (selectedPreset === 'custom' && customRange) {
           queryUrl = `/analytics/dashboard?from=${encodeURIComponent(customRange.from)}&to=${encodeURIComponent(customRange.to)}`;
         }
 
@@ -93,7 +102,7 @@ export default function DashboardPage() {
         setLoading(false);
       }
     },
-    [preset]
+    [preset, selectedMonth]
   );
 
   useEffect(() => {
@@ -116,6 +125,50 @@ export default function DashboardPage() {
     }
     setPreset('custom');
     loadDashboard('custom', { from: customFrom, to: customTo });
+  };
+
+  const handleDownloadReport = async () => {
+    if (downloadingReport) return;
+    setDownloadingReport(true);
+    try {
+      const istToday = new Date(Date.now() + 330 * 60 * 1000).toISOString().slice(0, 10);
+      let query = `?date=${istToday}`;
+      let filename = `Daily-Report-${istToday}.pdf`;
+
+      if (preset === 'custom' && customFrom && customTo) {
+        query = `?from=${encodeURIComponent(customFrom)}&to=${encodeURIComponent(customTo)}`;
+        filename = `Sales-Report-${customFrom}-to-${customTo}.pdf`;
+      } else if (preset === '7d') {
+        const from7 = new Date(Date.now() + 330 * 60 * 1000 - 6 * 86400000).toISOString().slice(0, 10);
+        query = `?from=${from7}&to=${istToday}`;
+        filename = `Sales-Report-${from7}-to-${istToday}.pdf`;
+      } else if (preset === '30d') {
+        const from30 = new Date(Date.now() + 330 * 60 * 1000 - 29 * 86400000).toISOString().slice(0, 10);
+        query = `?from=${from30}&to=${istToday}`;
+        filename = `Sales-Report-${from30}-to-${istToday}.pdf`;
+      } else if (preset === 'month') {
+        const [yStr, mStr] = selectedMonth.split('-');
+        const lastDay = new Date(Date.UTC(Number(yStr), Number(mStr), 0)).getUTCDate();
+        const mFrom = `${selectedMonth}-01`;
+        const mTo = `${selectedMonth}-${String(lastDay).padStart(2, '0')}`;
+        query = `?from=${mFrom}&to=${mTo}`;
+        filename = `Sales-Report-${selectedMonth}.pdf`;
+      }
+
+      const blob = await apiRequest<Blob>(`/analytics/daily-report-pdf${query}`);
+      const url = window.URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      window.URL.revokeObjectURL(url);
+    } catch (err: unknown) {
+      alert((err as Error).message || 'Failed to download report PDF');
+    } finally {
+      setDownloadingReport(false);
+    }
   };
 
   // Owner collects cash from driver
@@ -222,6 +275,31 @@ export default function DashboardPage() {
           </div>
 
           {/* Action Buttons */}
+          {preset === 'month' && (
+            <input
+              type="month"
+              value={selectedMonth}
+              onChange={(e) => setSelectedMonth(e.target.value)}
+              className="px-2.5 py-1.5 rounded-xl bg-card border border-border text-xs font-semibold text-foreground focus:outline-none focus:border-primary"
+              title="Select month"
+            />
+          )}
+
+          <button
+            type="button"
+            onClick={handleDownloadReport}
+            disabled={downloadingReport}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-card hover:bg-muted border border-border text-foreground text-xs font-bold transition-all shadow-xs active:scale-95 disabled:opacity-60"
+            title="Download Sales & Transactions PDF Report"
+          >
+            {downloadingReport ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin text-primary" />
+            ) : (
+              <Download className="h-3.5 w-3.5 text-primary" />
+            )}
+            {downloadingReport ? 'Generating...' : 'Daily Report'}
+          </button>
+
           <Link
             href="/dashboard/invoices"
             className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-primary hover:bg-primary/90 text-primary-foreground text-xs font-bold transition-all shadow-md active:scale-95"

@@ -20,6 +20,7 @@ import { EmptyState } from '@/components/ui/EmptyState';
 import { Card } from '@/components/ui/Card';
 import { CalendarModal } from '@/components/ui/CalendarModal';
 import { formatINR } from '@/lib/formatters';
+import { downloadAndSharePdf } from '@/lib/pdf';
 import { Ionicons } from '@expo/vector-icons';
 import {
   Party,
@@ -745,6 +746,37 @@ export default function TransactionsScreen() {
                     <Ionicons name="chevron-forward" size={16} color={colors.text} />
                   </TouchableOpacity>
                 </View>
+                {!isSalesman && (
+                  <TouchableOpacity
+                    onPress={() => {
+                      const useRange =
+                        txnDatePreset === 'CUSTOM' && txnDateFrom && txnDateTo && txnDateFrom !== txnDateTo;
+                      const query = useRange
+                        ? `?from=${encodeURIComponent(txnDateFrom)}&to=${encodeURIComponent(txnDateTo)}`
+                        : `?date=${encodeURIComponent(selectedDate)}`;
+                      const fname = useRange
+                        ? `Sales-Report-${txnDateFrom}-to-${txnDateTo}`
+                        : `Daily-Report-${selectedDate}`;
+                      void downloadAndSharePdf(`/analytics/daily-report-pdf${query}`, fname);
+                    }}
+                    activeOpacity={0.75}
+                    style={{
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      gap: 4,
+                      backgroundColor: colors.primary,
+                      paddingHorizontal: 10,
+                      paddingVertical: 8,
+                      borderRadius: 10,
+                      marginLeft: 6,
+                    }}
+                  >
+                    <Ionicons name="download-outline" size={14} color={colors.primaryForeground} />
+                    <Text style={{ fontSize: 11, fontWeight: '700', color: colors.primaryForeground }}>
+                      PDF
+                    </Text>
+                  </TouchableOpacity>
+                )}
               </View>
             ) : null}
 

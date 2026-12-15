@@ -47,4 +47,8 @@ export class CreateProductDto {
   @IsInt()
   @IsOptional()
   minStockAlert?: number;
+
+  @IsNumber()
+  @IsOptional()
+  incentivePerUnit?: number;
 }

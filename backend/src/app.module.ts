@@ -20,6 +20,7 @@ import { CacheModule } from './common/cache.module';
 import { PurchasesModule } from './purchases/purchases.module';
 import { QuotationsModule } from './quotations/quotations.module';
 import { ExpensesModule } from './expenses/expenses.module';
+import { IncentivesModule } from './incentives/incentives.module';
 
 @Module({
   imports: [
@@ -41,6 +42,7 @@ import { ExpensesModule } from './expenses/expenses.module';
     DeliveryModule,
     AnalyticsModule,
     SettingsModule,
+    IncentivesModule,
   ],
   controllers: [AppController],
   providers: [AppService],

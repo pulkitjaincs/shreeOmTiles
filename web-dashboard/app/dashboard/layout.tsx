@@ -22,6 +22,7 @@ import {
   FileText,
   ShoppingCart,
   Wallet,
+  Trophy,
 } from 'lucide-react';
 import { OwnerSettingsModal } from '@/components/settings/owner-settings-modal';
 import { ThemeToggle } from '@/components/theme-toggle';
@@ -86,6 +87,8 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     { name: 'Deliveries', href: '/dashboard/deliveries', icon: Truck, roles: ['OWNER', 'ADMIN', 'ACCOUNTANT', 'SALESMAN', 'SUPERVISOR'] },
     { name: 'My Deliveries', href: '/dashboard/deliveries', icon: Package, roles: ['DRIVER'] },
     { name: 'Transactions', href: '/dashboard/payments', icon: ArrowLeftRight, roles: ['OWNER', 'ADMIN', 'ACCOUNTANT', 'SALESMAN'] },
+    { name: 'Incentives', href: '/dashboard/incentives', icon: Trophy, roles: ['OWNER', 'ADMIN', 'ACCOUNTANT'] },
+    { name: 'My Incentives', href: '/dashboard/incentives', icon: Trophy, roles: ['SALESMAN'] },
     { name: 'Products', href: '/dashboard/products', icon: Package, roles: ['OWNER', 'ADMIN', 'ACCOUNTANT', 'SALESMAN', 'SUPERVISOR'] },
     { name: 'Stock & Inventory', href: '/dashboard/warehouses', icon: Boxes, roles: ['OWNER', 'ADMIN', 'ACCOUNTANT', 'SALESMAN', 'SUPERVISOR'] },
     { name: 'Parties', href: '/dashboard/parties', icon: Users, roles: ['OWNER', 'ADMIN', 'ACCOUNTANT', 'SALESMAN'] },

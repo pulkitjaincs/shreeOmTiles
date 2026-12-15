@@ -32,6 +32,10 @@ export class ProductsService {
           unit: data.unit || 'box',
           minStockAlert:
             data.minStockAlert !== undefined ? data.minStockAlert : 10,
+          incentivePerUnit:
+            data.incentivePerUnit !== undefined
+              ? new Prisma.Decimal(Number(data.incentivePerUnit).toFixed(2))
+              : new Prisma.Decimal(0),
         },
       });
 
@@ -242,12 +246,17 @@ export class ProductsService {
       };
     }
 
-    const rest = { ...data };
+    const rest: Record<string, any> = { ...data };
     delete rest.price;
     delete rest.initialWarehouseId;
     delete rest.initialQuantity;
     delete rest.initialBatchNo;
     delete rest.attributes;
+    if (data.incentivePerUnit !== undefined) {
+      rest.incentivePerUnit = new Prisma.Decimal(
+        Number(data.incentivePerUnit).toFixed(2),
+      );
+    }
 
     const res = await this.prisma.product.update({
       where: { id },

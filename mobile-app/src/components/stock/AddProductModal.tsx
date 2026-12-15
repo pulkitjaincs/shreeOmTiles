@@ -33,6 +33,7 @@ export function AddProductModal({
   const [prodFinish, setProdFinish] = useState('');
   const [sellingPrice, setSellingPrice] = useState('');
   const [purchasePrice, setPurchasePrice] = useState('');
+  const [incentivePerUnit, setIncentivePerUnit] = useState('');
   const [initialQuantity, setInitialQuantity] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
@@ -48,6 +49,7 @@ export function AddProductModal({
         setProdFinish(String(attrs.finish || ''));
         setSellingPrice(attrs.price == null ? '' : String(attrs.price));
         setPurchasePrice(attrs.purchasePrice == null ? '' : String(attrs.purchasePrice));
+        setIncentivePerUnit((product as any).incentivePerUnit == null ? '' : String((product as any).incentivePerUnit));
         setInitialQuantity('');
       } else {
         setProdName('');
@@ -58,6 +60,7 @@ export function AddProductModal({
         setProdFinish('');
         setSellingPrice('');
         setPurchasePrice('');
+        setIncentivePerUnit('');
         setInitialQuantity('');
       }
     }
@@ -84,6 +87,7 @@ export function AddProductModal({
             category: prodCategory.trim(),
             unit: prodUnit,
             hsnCode: prodHsn.trim() || undefined,
+            incentivePerUnit: incentivePerUnit.trim() ? Number(incentivePerUnit) : 0,
             attributes: {
               ...(product.attributes || {}),
               size: prodSize.trim(),
@@ -103,6 +107,7 @@ export function AddProductModal({
             unit: prodUnit,
             hsnCode: prodHsn.trim() || undefined,
             price: sellingPrice.trim() ? Number(sellingPrice) : undefined,
+            incentivePerUnit: incentivePerUnit.trim() ? Number(incentivePerUnit) : 0,
             attributes: {
               size: prodSize.trim(),
               finish: prodFinish.trim(),
@@ -175,6 +180,14 @@ export function AddProductModal({
           placeholder="e.g. 6907"
           value={prodHsn}
           onChangeText={setProdHsn}
+          keyboardType="numeric"
+        />
+
+        <Input
+          label={`Salesman Incentive (₹ / ${prodUnit})`}
+          placeholder="0"
+          value={incentivePerUnit}
+          onChangeText={setIncentivePerUnit}
           keyboardType="numeric"
         />
 

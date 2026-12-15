@@ -17,6 +17,7 @@ export interface Product {
   hsnCode?: string;
   unit: string;
   minStockAlert?: number;
+  incentivePerUnit?: number | string;
   attributes: Record<string, unknown>;
   stockLedgers?: StockLedgerEntry[];
   availableQuantity?: number;

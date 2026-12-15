@@ -12,6 +12,10 @@ import {
   DeliveryStatus,
   Prisma,
 } from '@prisma/client';
+import {
+  DailyReportPayload,
+  generateDailyReportPdf,
+} from './pdf/daily-report-pdf.generator';
 
 interface DriverCashDeliveryItem {
   id: string;
@@ -351,7 +355,7 @@ export class AnalyticsService {
   }
 
   async getDashboard(
-    query: { from?: string; to?: string; preset?: string },
+    query: { from?: string; to?: string; preset?: string; month?: string },
     user?: { id: string; role: Role },
   ) {
     const cacheKey = `analytics:dashboard:${user?.id || 'ALL'}:${JSON.stringify(query || {})}`;
@@ -393,8 +397,19 @@ export class AnalyticsService {
         startDate = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
         endDate = now;
       } else if (preset === 'month') {
-        startDate = new Date(now.getFullYear(), now.getMonth(), 1, 0, 0, 0, 0);
-        endDate = now;
+        if (query.month && /^\d{4}-\d{2}$/.test(query.month)) {
+          const [yStr, mStr] = query.month.split('-');
+          const yNum = parseInt(yStr, 10);
+          const mIdx = parseInt(mStr, 10) - 1;
+          const lastDay = new Date(Date.UTC(yNum, mIdx + 1, 0)).getUTCDate();
+          startDate = new Date(`${query.month}-01T00:00:00.000+05:30`);
+          endDate = new Date(
+            `${query.month}-${String(lastDay).padStart(2, '0')}T23:59:59.999+05:30`,
+          );
+        } else {
+          startDate = new Date(now.getFullYear(), now.getMonth(), 1, 0, 0, 0, 0);
+          endDate = now;
+        }
       } else if (query.from && query.to) {
         startDate = new Date(query.from);
         endDate = new Date(query.to);
@@ -860,7 +875,7 @@ export class AnalyticsService {
         });
       }
 
-      const salesmenPerformance = allSalesStaff
+      const salesmenPerformanceRaw = allSalesStaff
         .map((u) => {
           const stats = salesmanSalesMap.get(u.id) || { count: 0, total: 0 };
           return {
@@ -874,7 +889,13 @@ export class AnalyticsService {
               stats.count > 0 ? Math.round(stats.total / stats.count) : 0,
           };
         })
-        .filter((u) => u.invoiceCount > 0 || u.role === Role.SALESMAN);
+        .filter((u) => u.invoiceCount > 0 || u.role === Role.SALESMAN)
+        .sort((a, b) => b.totalSales - a.totalSales || b.invoiceCount - a.invoiceCount);
+
+      const salesmenPerformance = salesmenPerformanceRaw.map((u, idx) => ({
+        ...u,
+        rank: idx + 1,
+      }));
 
       // Calculate deltas
       const currentRevenue = isSalesman
@@ -1078,17 +1099,34 @@ export class AnalyticsService {
     });
   }
 
+  private getIstDateStr(d: Date = new Date()): string {
+    const ist = new Date(d.getTime() + 330 * 60 * 1000);
+    return ist.toISOString().slice(0, 10);
+  }
+
+  private getIstDayBounds(dateStr?: string): {
+    dateKey: string;
+    startOfDay: Date;
+    endOfDay: Date;
+  } {
+    const dateKey =
+      dateStr && /^\d{4}-\d{2}-\d{2}$/.test(dateStr)
+        ? dateStr
+        : this.getIstDateStr();
+    return {
+      dateKey,
+      startOfDay: new Date(`${dateKey}T00:00:00.000+05:30`),
+      endOfDay: new Date(`${dateKey}T23:59:59.999+05:30`),
+    };
+  }
+
   async getDayBook(dateStr?: string) {
     // Day Book cache: 30 minutes (1800 seconds)
     return this.cacheService.wrap(
       `analytics:day-book:${dateStr || 'today'}`,
       1800,
       async () => {
-        const targetDate = dateStr ? new Date(dateStr) : new Date();
-        const startOfDay = new Date(targetDate);
-        startOfDay.setHours(0, 0, 0, 0);
-        const endOfDay = new Date(targetDate);
-        endOfDay.setHours(23, 59, 59, 999);
+        const { dateKey, startOfDay, endOfDay } = this.getIstDayBounds(dateStr);
 
         // 1. Calculate opening cash in hand before this day
         const [prevCashIn, prevCashOut, prevExpenses] = await Promise.all([
@@ -1224,7 +1262,7 @@ export class AnalyticsService {
         const closingCash = openingCash + netCashFlow;
 
         return {
-          date: startOfDay.toISOString().slice(0, 10),
+          date: dateKey,
           summary: {
             openingCash,
             cashIn,
@@ -1384,5 +1422,393 @@ export class AnalyticsService {
         netTaxPayable,
       },
     };
+  }
+
+  async getDailyReportData(params: {
+    date?: string;
+    from?: string;
+    to?: string;
+  }): Promise<DailyReportPayload> {
+    const fromKey =
+      params.from && /^\d{4}-\d{2}-\d{2}$/.test(params.from)
+        ? params.from
+        : params.date && /^\d{4}-\d{2}-\d{2}$/.test(params.date)
+          ? params.date
+          : this.getIstDateStr();
+    const toKey =
+      params.to && /^\d{4}-\d{2}-\d{2}$/.test(params.to)
+        ? params.to
+        : fromKey;
+    const [normFrom, normTo] = fromKey <= toKey ? [fromKey, toKey] : [toKey, fromKey];
+    const isSingleDay = normFrom === normTo;
+
+    const startDate = new Date(`${normFrom}T00:00:00.000+05:30`);
+    const endDate = new Date(`${normTo}T23:59:59.999+05:30`);
+
+    const [
+      dayBookBase,
+      periodPayments,
+      periodExpenses,
+      periodPurchases,
+      invoices,
+      refunds,
+    ] = await Promise.all([
+      isSingleDay ? this.getDayBook(normFrom) : Promise.resolve(null),
+      isSingleDay
+        ? Promise.resolve([])
+        : this.prisma.payment.findMany({
+            where: {
+              status: PaymentStatus.CONFIRMED,
+              mode: { not: PaymentMode.CREDIT },
+              NOT: { notes: { contains: 'Store Credit', mode: 'insensitive' } },
+              OR: [
+                { paidAt: { gte: startDate, lte: endDate } },
+                { paidAt: null, createdAt: { gte: startDate, lte: endDate } },
+              ],
+            },
+            include: {
+              invoice: { include: { party: true } },
+              party: true,
+            },
+            orderBy: { createdAt: 'asc' },
+          }),
+      isSingleDay
+        ? Promise.resolve([])
+        : this.prisma.expense.findMany({
+            where: { expenseDate: { gte: startDate, lte: endDate } },
+            orderBy: { expenseDate: 'asc' },
+          }),
+      isSingleDay
+        ? Promise.resolve([])
+        : this.prisma.purchase.findMany({
+            where: { createdAt: { gte: startDate, lte: endDate } },
+            include: { party: true },
+            orderBy: { createdAt: 'asc' },
+          }),
+      this.prisma.invoice.findMany({
+        where: {
+          status: { notIn: [InvoiceStatus.CANCELLED, InvoiceStatus.DRAFT] },
+          invoiceDate: { gte: startDate, lte: endDate },
+        },
+        include: {
+          party: { select: { name: true } },
+          salesman: { select: { id: true, name: true, role: true } },
+          items: {
+            include: {
+              product: { select: { id: true, name: true, category: true, unit: true } },
+            },
+          },
+        },
+        orderBy: { invoiceDate: 'asc' },
+      }),
+      this.prisma.refundInvoice.findMany({
+        where: { createdAt: { gte: startDate, lte: endDate } },
+        include: {
+          party: { select: { name: true } },
+          originalInvoice: {
+            select: {
+              invoiceNo: true,
+              salesmanId: true,
+              salesman: { select: { id: true, name: true, role: true } },
+            },
+          },
+          createdBy: { select: { id: true, name: true, role: true } },
+        },
+        orderBy: { createdAt: 'asc' },
+      }),
+    ]);
+
+    // Sales & Category/Product aggregation
+    let grossSales = 0;
+    let totalDiscount = 0;
+    let totalTax = 0;
+    let cashSales = 0;
+    let digitalSales = 0;
+    let creditSales = 0;
+
+    const categoryMap = new Map<string, { qty: number; revenue: number }>();
+    const productMap = new Map<
+      string,
+      { name: string; category: string; unit: string; qty: number; revenue: number }
+    >();
+    const staffMap = new Map<
+      string,
+      { name: string; role: string; invoiceCount: number; grossSales: number; returnsTotal: number }
+    >();
+
+    for (const inv of invoices) {
+      const invTotal = Number(inv.total || 0);
+      grossSales += invTotal;
+      totalDiscount += Number(inv.discountAmount || 0);
+      totalTax += Number(inv.tax || 0);
+
+      if (inv.paymentMode === PaymentMode.CASH) cashSales += invTotal;
+      else if (
+        inv.paymentMode === PaymentMode.UPI ||
+        inv.paymentMode === PaymentMode.BANK_TRANSFER ||
+        inv.paymentMode === PaymentMode.CARD
+      ) {
+        digitalSales += invTotal;
+      } else {
+        creditSales += invTotal;
+      }
+
+      if (inv.salesman) {
+        const s = staffMap.get(inv.salesman.id) || {
+          name: inv.salesman.name,
+          role: inv.salesman.role,
+          invoiceCount: 0,
+          grossSales: 0,
+          returnsTotal: 0,
+        };
+        s.invoiceCount += 1;
+        s.grossSales += invTotal;
+        staffMap.set(inv.salesman.id, s);
+      }
+
+      const invSub = Number(inv.subtotal || 0);
+      for (const it of inv.items) {
+        const qty = Number(it.qty || 0);
+        const rawLine = Number(it.total || 0);
+        const lineRev = invSub > 0 ? (rawLine / invSub) * invTotal : rawLine;
+        const cat = it.product?.category || 'General';
+        const catAcc = categoryMap.get(cat) || { qty: 0, revenue: 0 };
+        catAcc.qty += qty;
+        catAcc.revenue += lineRev;
+        categoryMap.set(cat, catAcc);
+
+        const prodKey = it.product?.id || it.product?.name || 'Custom';
+        const prodAcc = productMap.get(prodKey) || {
+          name: it.product?.name || 'Custom Item',
+          category: cat,
+          unit: it.product?.unit || 'unit',
+          qty: 0,
+          revenue: 0,
+        };
+        prodAcc.qty += qty;
+        prodAcc.revenue += lineRev;
+        productMap.set(prodKey, prodAcc);
+      }
+    }
+
+    let returnsTotal = 0;
+    for (const rf of refunds) {
+      const rfTot = Number(rf.total || 0);
+      returnsTotal += rfTot;
+      const targetSalesman = rf.originalInvoice?.salesman || rf.createdBy;
+      if (targetSalesman) {
+        const s = staffMap.get(targetSalesman.id) || {
+          name: targetSalesman.name,
+          role: targetSalesman.role,
+          invoiceCount: 0,
+          grossSales: 0,
+          returnsTotal: 0,
+        };
+        s.returnsTotal += rfTot;
+        staffMap.set(targetSalesman.id, s);
+      }
+    }
+
+    // Cash & Digital summary
+    let cashSummary: DailyReportPayload['cashSummary'];
+    let txns: DailyReportPayload['transactions'];
+
+    if (isSingleDay && dayBookBase) {
+      cashSummary = {
+        openingCash: dayBookBase.summary.openingCash,
+        cashIn: dayBookBase.summary.cashIn,
+        cashOut: dayBookBase.summary.cashOut,
+        expenseCash: dayBookBase.summary.expenseCash,
+        netCashFlow: dayBookBase.summary.netCashFlow,
+        closingCash: dayBookBase.summary.closingCash,
+        digital: {
+          upiIn: dayBookBase.summary.digital.upiIn,
+          bankIn: dayBookBase.summary.digital.bankIn,
+          cardIn: dayBookBase.summary.digital.cardIn || 0,
+          totalDigital: dayBookBase.summary.digital.totalDigital,
+        },
+      };
+      txns = {
+        payments: dayBookBase.transactions.payments.map((p) => ({
+          type: p.type,
+          mode: p.mode,
+          amount: p.amount,
+          partyName: p.partyName,
+          refNo: p.refNo,
+          time: new Date(p.time).toISOString(),
+          notes: p.notes,
+        })),
+        expenses: dayBookBase.transactions.expenses.map((e) => ({
+          expenseNo: e.expenseNo || '-',
+          category: e.category,
+          amount: e.amount,
+          paymentMode: e.paymentMode,
+          paidTo: e.paidTo,
+          time: new Date(e.time).toISOString(),
+          notes: e.notes,
+        })),
+        purchases: dayBookBase.transactions.purchases.map((pu) => ({
+          purchaseNo: pu.purchaseNo,
+          supplierName: pu.supplierName || 'Supplier',
+          amount: pu.amount,
+          paymentMode: pu.paymentMode || 'CREDIT',
+          time: new Date(pu.time).toISOString(),
+        })),
+      };
+    } else {
+      let cashIn = 0;
+      let cashOut = 0;
+      let upiIn = 0;
+      let upiOut = 0;
+      let bankIn = 0;
+      let bankOut = 0;
+      let cardIn = 0;
+      let cardOut = 0;
+      let expenseCash = 0;
+
+      for (const p of periodPayments) {
+        const amt = Number(p.amount);
+        if (p.mode === PaymentMode.CASH) {
+          if (p.type === PaymentType.INFLOW) cashIn += amt;
+          else cashOut += amt;
+        } else if (p.mode === PaymentMode.UPI) {
+          if (p.type === PaymentType.INFLOW) upiIn += amt;
+          else upiOut += amt;
+        } else if (p.mode === PaymentMode.BANK_TRANSFER) {
+          if (p.type === PaymentType.INFLOW) bankIn += amt;
+          else bankOut += amt;
+        } else if (p.mode === PaymentMode.CARD) {
+          if (p.type === PaymentType.INFLOW) cardIn += amt;
+          else cardOut += amt;
+        }
+      }
+      for (const exp of periodExpenses) {
+        if (exp.paymentMode === PaymentMode.CASH) {
+          expenseCash += Number(exp.amount);
+        }
+      }
+      const netCashFlow = cashIn - (cashOut + expenseCash);
+      cashSummary = {
+        openingCash: 0,
+        cashIn,
+        cashOut,
+        expenseCash,
+        netCashFlow,
+        closingCash: netCashFlow,
+        digital: {
+          upiIn,
+          bankIn,
+          cardIn,
+          totalDigital: Math.max(0, upiIn + bankIn + cardIn - (upiOut + bankOut + cardOut)),
+        },
+      };
+      txns = {
+        payments: periodPayments.map((p) => ({
+          type: p.type,
+          mode: p.mode,
+          amount: Number(p.amount),
+          partyName: p.invoice?.party?.name || p.party?.name || 'Customer',
+          refNo: p.invoice?.invoiceNo || p.upiTxnRef || 'Direct',
+          time: (p.paidAt || p.createdAt).toISOString(),
+          notes: p.notes,
+        })),
+        expenses: periodExpenses.map((e) => ({
+          expenseNo: e.expenseNo,
+          category: e.category,
+          amount: Number(e.amount),
+          paymentMode: e.paymentMode,
+          paidTo: e.paidTo,
+          time: e.expenseDate.toISOString(),
+          notes: e.notes,
+        })),
+        purchases: periodPurchases.map((pu) => ({
+          purchaseNo: pu.purchaseNo,
+          supplierName: pu.party?.name || 'Supplier',
+          amount: Number(pu.total),
+          paymentMode: pu.paymentMode || 'CREDIT',
+          time: pu.createdAt.toISOString(),
+        })),
+      };
+    }
+
+    const salesStaff = Array.from(staffMap.values())
+      .map((s) => ({
+        rank: 0,
+        name: s.name,
+        role: s.role,
+        invoiceCount: s.invoiceCount,
+        grossSales: Math.round(s.grossSales),
+        returnsTotal: Math.round(s.returnsTotal),
+        netSales: Math.max(0, Math.round(s.grossSales - s.returnsTotal)),
+      }))
+      .sort((a, b) => b.netSales - a.netSales || b.invoiceCount - a.invoiceCount)
+      .map((s, idx) => ({ ...s, rank: idx + 1 }));
+
+    return {
+      isSingleDay,
+      fromDate: normFrom,
+      toDate: normTo,
+      label: isSingleDay ? normFrom : `${normFrom} to ${normTo}`,
+      generatedAt: new Date().toLocaleString('en-IN', {
+        timeZone: 'Asia/Kolkata',
+        dateStyle: 'medium',
+        timeStyle: 'short',
+      }),
+      salesSummary: {
+        invoiceCount: invoices.length,
+        grossSales: Math.round(grossSales),
+        totalDiscount: Math.round(totalDiscount),
+        totalTax: Math.round(totalTax),
+        returnsCount: refunds.length,
+        returnsTotal: Math.round(returnsTotal),
+        netSales: Math.max(0, Math.round(grossSales - returnsTotal)),
+        cashSales: Math.round(cashSales),
+        digitalSales: Math.round(digitalSales),
+        creditSales: Math.round(creditSales),
+      },
+      cashSummary,
+      categoryBreakdown: Array.from(categoryMap.entries())
+        .map(([category, v]) => ({
+          category,
+          qty: Number(v.qty.toFixed(2)),
+          revenue: Math.round(v.revenue),
+        }))
+        .sort((a, b) => b.revenue - a.revenue),
+      productBreakdown: Array.from(productMap.values())
+        .map((p) => ({
+          ...p,
+          qty: Number(p.qty.toFixed(2)),
+          revenue: Math.round(p.revenue),
+        }))
+        .sort((a, b) => b.revenue - a.revenue),
+      salesStaff,
+      invoices: invoices.map((inv) => ({
+        invoiceNo: inv.invoiceNo,
+        date: inv.invoiceDate.toISOString(),
+        partyName: inv.party?.name || 'Walk-in',
+        salesmanName: inv.salesman?.name || '-',
+        paymentMode: inv.paymentMode || inv.status,
+        status: inv.status,
+        total: Number(inv.total || 0),
+      })),
+      refunds: refunds.map((rf) => ({
+        refundNo: rf.refundNo,
+        date: rf.createdAt.toISOString(),
+        partyName: rf.party?.name || 'Customer',
+        originalInvoiceNo: rf.originalInvoice?.invoiceNo || '-',
+        refundMode: rf.refundMode,
+        total: Number(rf.total || 0),
+      })),
+      transactions: txns,
+    };
+  }
+
+  async generateDailyReportPdf(params: {
+    date?: string;
+    from?: string;
+    to?: string;
+  }) {
+    const payload = await this.getDailyReportData(params);
+    return generateDailyReportPdf(payload);
   }
 }

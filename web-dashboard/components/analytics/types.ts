@@ -18,6 +18,7 @@ export interface TrendPoint {
 }
 
 export interface SalesmanPerformance {
+  rank?: number;
   id: string;
   name: string;
   phone: string;

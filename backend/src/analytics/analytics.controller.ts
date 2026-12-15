@@ -1,4 +1,5 @@
-import { Controller, Get, Query, UseGuards, Request } from '@nestjs/common';
+import { Controller, Get, Query, UseGuards, Request, Res } from '@nestjs/common';
+import type { Response } from 'express';
 import { AnalyticsService } from './analytics.service';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { RolesGuard } from '../auth/roles.guard';
@@ -18,8 +19,12 @@ export class AnalyticsController {
     @Query('from') from?: string,
     @Query('to') to?: string,
     @Query('preset') preset?: string,
+    @Query('month') month?: string,
   ) {
-    return this.analyticsService.getDashboard({ from, to, preset }, req.user);
+    return this.analyticsService.getDashboard(
+      { from, to, preset, month },
+      req.user,
+    );
   }
 
   @Get('summary')
@@ -56,6 +61,22 @@ export class AnalyticsController {
   @Roles(Role.OWNER, Role.ADMIN, Role.ACCOUNTANT, Role.SALESMAN)
   getDayBook(@Query('date') date?: string) {
     return this.analyticsService.getDayBook(date);
+  }
+
+  @Get('daily-report-pdf')
+  @Roles(Role.OWNER, Role.ADMIN, Role.ACCOUNTANT)
+  async downloadDailyReportPdf(
+    @Query('date') date: string | undefined,
+    @Query('from') from: string | undefined,
+    @Query('to') to: string | undefined,
+    @Res() res: Response,
+  ) {
+    const { pdfBytes, filename } =
+      await this.analyticsService.generateDailyReportPdf({ date, from, to });
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+    res.setHeader('Content-Length', pdfBytes.length);
+    res.end(Buffer.from(pdfBytes));
   }
 
   @Get('gst-reports')
