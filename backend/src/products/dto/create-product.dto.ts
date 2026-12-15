@@ -5,6 +5,7 @@ import {
   IsObject,
   IsInt,
   IsNumber,
+  Min,
 } from 'class-validator';
 
 export class CreateProductDto {
@@ -49,6 +50,12 @@ export class CreateProductDto {
   minStockAlert?: number;
 
   @IsNumber()
+  @Min(0)
   @IsOptional()
   incentivePerUnit?: number;
+
+  @IsNumber()
+  @Min(0)
+  @IsOptional()
+  minPrice?: number | null;
 }

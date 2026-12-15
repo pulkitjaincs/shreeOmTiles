@@ -31,6 +31,9 @@ interface StaffIncentiveEntry {
   role: string;
   invoiceCount: number;
   netSales: number;
+  tilesNetSales?: number;
+  tilesReward?: number;
+  amountToNextTilesSlab?: number;
   tierReward: number;
   matchedTier: IncentiveTier | null;
   nextTier: IncentiveTier | null;
@@ -276,26 +279,24 @@ export function IncentivesView() {
                 <Text style={styles.kpiSub}>{mySummary.invoiceCount} invoices</Text>
               </Card>
               <Card style={styles.kpiCard}>
-                <Text style={styles.kpiLabel}>Net Sales</Text>
-                <Text style={styles.kpiVal}>{formatINR(mySummary.netSales)}</Text>
-                <Text style={styles.kpiSub}>Slab: {formatINR(mySummary.tierReward)}</Text>
+                <Text style={styles.kpiLabel}>Tiles Net Sales</Text>
+                <Text style={styles.kpiVal}>{formatINR(mySummary.tilesNetSales || 0)}</Text>
+                <Text style={styles.kpiSub}>Tiles Slab (₹500/1L): {formatINR(mySummary.tilesReward || 0)}</Text>
               </Card>
             </View>
             <Card style={[styles.kpiCard, { borderColor: 'rgba(16,185,129,0.35)' }]}>
               <Text style={styles.kpiLabel}>Total Incentive Earned ({month})</Text>
               <Text style={[styles.kpiVal, { color: '#10B981' }]}>{formatINR(mySummary.totalEarned)}</Text>
               <Text style={styles.kpiSub}>
-                Target: {formatINR(mySummary.tierReward)} • Items: {formatINR(mySummary.itemReward)} • Paid: {formatINR(mySummary.paidAmount)}
+                Tiles Slab: {formatINR(mySummary.tierReward)} • Items: {formatINR(mySummary.itemReward)} • Paid: {formatINR(mySummary.paidAmount)}
               </Text>
             </Card>
-            {mySummary.nextTier ? (
-              <Card style={styles.kpiCard}>
-                <Text style={styles.kpiLabel}>Next Target: {mySummary.nextTier.label}</Text>
-                <Text style={styles.kpiSub}>
-                  {formatINR(mySummary.amountToNextTier)} more sales to unlock {formatINR(mySummary.nextTier.rewardAmount)}
-                </Text>
-              </Card>
-            ) : null}
+            <Card style={styles.kpiCard}>
+              <Text style={styles.kpiLabel}>Next ₹1,00,000 Tiles Slab (₹500)</Text>
+              <Text style={styles.kpiSub}>
+                {formatINR(mySummary.amountToNextTilesSlab ?? 100000)} more net Tiles sales needed
+              </Text>
+            </Card>
             {mySummary.itemBreakdown.map((it) => (
               <Card key={it.productId} style={styles.staffCard}>
                 <View style={styles.staffTop}>
@@ -343,10 +344,10 @@ export function IncentivesView() {
                       #{s.displayRank} {s.name} ({s.role})
                     </Text>
                     <Text style={styles.staffSub}>
-                      {s.invoiceCount} bills • Net {formatINR(s.netSales)}
+                      {s.invoiceCount} bills • Net {formatINR(s.netSales)} (Tiles: {formatINR(s.tilesNetSales || 0)})
                     </Text>
                     <Text style={styles.staffSub}>
-                      Slab: {formatINR(s.tierReward)} • Items: {formatINR(s.itemReward)} • Paid: {formatINR(s.paidAmount)}
+                      Tiles Slab: {formatINR(s.tierReward)} • Items: {formatINR(s.itemReward)} • Paid: {formatINR(s.paidAmount)}
                     </Text>
                   </View>
                   <View style={{ alignItems: 'flex-end', gap: 4 }}>

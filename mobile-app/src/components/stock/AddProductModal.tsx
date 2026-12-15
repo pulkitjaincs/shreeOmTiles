@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import { Colors, ThemeColors } from '@/constants/theme';
 import { useTheme, useThemedStyles } from '@/lib/theme-context';
+import { useAuth } from '@/lib/auth-context';
 import { mobileApiRequest } from '@/lib/api';
 import { Product } from './types';
 
@@ -23,6 +24,8 @@ export function AddProductModal({
   product,
   warehouses = [],
 }: AddProductModalProps) {
+  const { user } = useAuth();
+  const canSetMinPrice = user?.role === 'OWNER' || user?.role === 'ADMIN';
   const { colors, isDark } = useTheme();
   const styles = useThemedStyles(createStyles);
   const [prodName, setProdName] = useState('');
@@ -34,6 +37,7 @@ export function AddProductModal({
   const [sellingPrice, setSellingPrice] = useState('');
   const [purchasePrice, setPurchasePrice] = useState('');
   const [incentivePerUnit, setIncentivePerUnit] = useState('');
+  const [minPrice, setMinPrice] = useState('');
   const [initialQuantity, setInitialQuantity] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
@@ -50,6 +54,7 @@ export function AddProductModal({
         setSellingPrice(attrs.price == null ? '' : String(attrs.price));
         setPurchasePrice(attrs.purchasePrice == null ? '' : String(attrs.purchasePrice));
         setIncentivePerUnit((product as any).incentivePerUnit == null ? '' : String((product as any).incentivePerUnit));
+        setMinPrice(attrs.minPrice == null ? '' : String(attrs.minPrice));
         setInitialQuantity('');
       } else {
         setProdName('');
@@ -61,6 +66,7 @@ export function AddProductModal({
         setSellingPrice('');
         setPurchasePrice('');
         setIncentivePerUnit('');
+        setMinPrice('');
         setInitialQuantity('');
       }
     }
@@ -88,6 +94,7 @@ export function AddProductModal({
             unit: prodUnit,
             hsnCode: prodHsn.trim() || undefined,
             incentivePerUnit: incentivePerUnit.trim() ? Number(incentivePerUnit) : 0,
+            ...(canSetMinPrice ? { minPrice: minPrice.trim() ? Number(minPrice) : null } : {}),
             attributes: {
               ...(product.attributes || {}),
               size: prodSize.trim(),
@@ -108,6 +115,7 @@ export function AddProductModal({
             hsnCode: prodHsn.trim() || undefined,
             price: sellingPrice.trim() ? Number(sellingPrice) : undefined,
             incentivePerUnit: incentivePerUnit.trim() ? Number(incentivePerUnit) : 0,
+            ...(canSetMinPrice && minPrice.trim() ? { minPrice: Number(minPrice) } : {}),
             attributes: {
               size: prodSize.trim(),
               finish: prodFinish.trim(),
@@ -190,6 +198,16 @@ export function AddProductModal({
           onChangeText={setIncentivePerUnit}
           keyboardType="numeric"
         />
+
+        {canSetMinPrice ? (
+          <Input
+            label={`Minimum Selling Price (₹ / ${prodUnit}) — Optional`}
+            placeholder="No floor price"
+            value={minPrice}
+            onChangeText={setMinPrice}
+            keyboardType="numeric"
+          />
+        ) : null}
 
         <Button
           title={submitting ? 'Saving...' : product ? 'Update Product' : 'Create Product'}

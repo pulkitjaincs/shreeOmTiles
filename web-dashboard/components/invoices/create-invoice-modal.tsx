@@ -445,6 +445,10 @@ export function CreateInvoiceModal({
       if (item.unitPrice <= 0) {
         throw new Error(`Please provide a positive unit price for "${prodName}"`);
       }
+      const itemMinPrice = Number((prod?.attributes as Record<string, unknown> | undefined)?.minPrice || 0);
+      if (itemMinPrice > 0 && item.unitPrice < itemMinPrice) {
+        throw new Error(`Unit price (₹${item.unitPrice}) for "${prodName}" cannot be below minimum price (₹${itemMinPrice})`);
+      }
       if (item.qty <= 0) {
         throw new Error(`Please specify quantity for "${prodName}".`);
       }
@@ -1131,19 +1135,36 @@ export function CreateInvoiceModal({
                         </div>
 
                         <div className="col-span-6 sm:col-span-2">
-                          <label className="text-[0.6875rem] font-medium text-foreground block mb-1">
-                            Unit Price (Rs.) *
-                          </label>
-                          <input
-                            type="number"
-                            min="0"
-                            step="0.01"
-                            required
-                            value={item.unitPrice === 0 ? '' : item.unitPrice}
-                            placeholder="0.00"
-                            onChange={(e) => handleUnitPriceChange(idx, Number(e.target.value))}
-                            className="w-full rounded-[0.5rem] border border-input bg-background px-3 py-2 text-[0.75rem] text-foreground focus:border-primary focus:outline-none"
-                          />
+                          {(() => {
+                            const lineMinPrice = Number((selectedProd?.attributes as Record<string, unknown> | undefined)?.minPrice || 0);
+                            const belowMin = lineMinPrice > 0 && item.unitPrice > 0 && item.unitPrice < lineMinPrice;
+                            return (
+                              <>
+                                <label className="text-[0.6875rem] font-medium text-foreground flex items-center justify-between mb-1">
+                                  <span>Unit Price (Rs.) *</span>
+                                  {lineMinPrice > 0 && (
+                                    <span className={`text-[10px] font-mono font-semibold ${belowMin ? 'text-rose-500' : 'text-amber-600 dark:text-amber-400'}`}>
+                                      Min ₹{lineMinPrice}
+                                    </span>
+                                  )}
+                                </label>
+                                <input
+                                  type="number"
+                                  min={lineMinPrice > 0 ? lineMinPrice : 0}
+                                  step="0.01"
+                                  required
+                                  value={item.unitPrice === 0 ? '' : item.unitPrice}
+                                  placeholder="0.00"
+                                  onChange={(e) => handleUnitPriceChange(idx, Number(e.target.value))}
+                                  className={`w-full rounded-[0.5rem] border bg-background px-3 py-2 text-[0.75rem] text-foreground focus:outline-none ${
+                                    belowMin
+                                      ? 'border-rose-500 focus:border-rose-500'
+                                      : 'border-input focus:border-primary'
+                                  }`}
+                                />
+                              </>
+                            );
+                          })()}
                         </div>
 
 

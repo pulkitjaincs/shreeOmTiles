@@ -42,6 +42,9 @@ export interface StaffIncentiveEntry {
   grossSales: number;
   returnsTotal: number;
   netSales: number;
+  tilesNetSales: number;
+  tilesReward: number;
+  amountToNextTilesSlab: number;
   avgOrderValue: number;
   tierReward: number;
   matchedTier: IncentiveTier | null;
@@ -185,13 +188,15 @@ export class IncentivesService {
         select: {
           id: true,
           salesmanId: true,
+          subtotal: true,
           total: true,
           items: {
             select: {
               productId: true,
               qty: true,
+              total: true,
               incentiveAmount: true,
-              product: { select: { id: true, name: true, unit: true } },
+              product: { select: { id: true, name: true, unit: true, category: true } },
             },
           },
         },
@@ -209,8 +214,9 @@ export class IncentivesService {
             select: {
               productId: true,
               qty: true,
+              total: true,
               incentiveDeducted: true,
-              product: { select: { id: true, name: true, unit: true } },
+              product: { select: { id: true, name: true, unit: true, category: true } },
             },
           },
         },
@@ -231,6 +237,8 @@ export class IncentivesService {
         invoiceCount: number;
         grossSales: number;
         returnsTotal: number;
+        tilesGrossSales: number;
+        tilesReturnsTotal: number;
         itemMap: Map<string, ItemIncentiveBreakdown>;
       }
     >();
@@ -242,6 +250,8 @@ export class IncentivesService {
           invoiceCount: 0,
           grossSales: 0,
           returnsTotal: 0,
+          tilesGrossSales: 0,
+          tilesReturnsTotal: 0,
           itemMap: new Map(),
         };
         staffAcc.set(id, acc);
@@ -249,12 +259,21 @@ export class IncentivesService {
       return acc;
     };
 
+    const isTileCategory = (cat?: string | null) =>
+      Boolean(cat && cat.trim().toLowerCase().includes('tile'));
+
     for (const inv of invoices) {
       const acc = ensureAcc(inv.salesmanId);
       acc.invoiceCount += 1;
-      acc.grossSales += Number(inv.total || 0);
+      const invTotal = Number(inv.total || 0);
+      const invSub = Number(inv.subtotal || 0);
+      acc.grossSales += invTotal;
 
       for (const it of inv.items) {
+        if (isTileCategory(it.product?.category)) {
+          const lineRaw = Number(it.total || 0);
+          acc.tilesGrossSales += invSub > 0 ? (lineRaw / invSub) * invTotal : lineRaw;
+        }
         const inc = Number(it.incentiveAmount || 0);
         if (!it.productId || inc <= 0) continue;
         const existing = acc.itemMap.get(it.productId) || {
@@ -280,6 +299,9 @@ export class IncentivesService {
       acc.returnsTotal += Number(rf.total || 0);
 
       for (const it of rf.items) {
+        if (isTileCategory(it.product?.category)) {
+          acc.tilesReturnsTotal += Number(it.total || 0);
+        }
         const ded = Number(it.incentiveDeducted || 0);
         if (!it.productId || ded <= 0) continue;
         const existing = acc.itemMap.get(it.productId) || {
@@ -311,17 +333,28 @@ export class IncentivesService {
           invoiceCount: 0,
           grossSales: 0,
           returnsTotal: 0,
+          tilesGrossSales: 0,
+          tilesReturnsTotal: 0,
           itemMap: new Map(),
         };
         const netSales = Math.max(0, Math.round(acc.grossSales - acc.returnsTotal));
-        const tierInfo = this.computeTierReward(netSales, tiers, incentiveMode);
+        const tilesNetSales = Math.max(
+          0,
+          Math.round(acc.tilesGrossSales - acc.tilesReturnsTotal),
+        );
+        const tilesReward = Math.floor(tilesNetSales / 100000) * 500;
+        const remainderTiles = tilesNetSales % 100000;
+        const amountToNextTilesSlab = 100000 - remainderTiles;
+
+        const tierInfo = this.computeTierReward(tilesNetSales, tiers, incentiveMode);
         const itemBreakdown = Array.from(acc.itemMap.values()).sort(
           (a, b) => b.netIncentive - a.netIncentive,
         );
         const itemReward = Math.round(
           itemBreakdown.reduce((s, item) => s + item.netIncentive, 0),
         );
-        const totalEarned = tierInfo.tierReward + itemReward;
+        const combinedTierReward = tilesReward + tierInfo.tierReward;
+        const totalEarned = combinedTierReward + itemReward;
         const staffPayouts = payoutsByStaff.get(u.id) || [];
         const paidAmount = Math.round(
           staffPayouts.reduce((s, p) => s + Number(p.totalAmount || 0), 0),
@@ -337,9 +370,12 @@ export class IncentivesService {
           grossSales: Math.round(acc.grossSales),
           returnsTotal: Math.round(acc.returnsTotal),
           netSales,
+          tilesNetSales,
+          tilesReward,
+          amountToNextTilesSlab,
           avgOrderValue:
             acc.invoiceCount > 0 ? Math.round(netSales / acc.invoiceCount) : 0,
-          tierReward: tierInfo.tierReward,
+          tierReward: combinedTierReward,
           matchedTier: tierInfo.matchedTier,
           nextTier: tierInfo.nextTier,
           amountToNextTier: Math.round(tierInfo.amountToNextTier),

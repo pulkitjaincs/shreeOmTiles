@@ -360,12 +360,33 @@ export class InvoicesService {
       const incentiveProducts = productIdsForIncentive.length
         ? await tx.product.findMany({
             where: { id: { in: productIdsForIncentive } },
-            select: { id: true, incentivePerUnit: true },
+            select: { id: true, name: true, incentivePerUnit: true, attributes: true },
           })
         : [];
       const incentiveRateMap = new Map(
         incentiveProducts.map((p) => [p.id, Number(p.incentivePerUnit || 0)]),
       );
+      const productMinPriceMap = new Map(
+        incentiveProducts.map((p) => [
+          p.id,
+          {
+            name: p.name,
+            minPrice: Number(
+              ((p.attributes as Record<string, unknown> | null)?.minPrice as number) || 0,
+            ),
+          },
+        ]),
+      );
+
+      for (const item of calculatedItems) {
+        if (!item.productId) continue;
+        const guard = productMinPriceMap.get(item.productId);
+        if (guard && guard.minPrice > 0 && item.unitPrice < guard.minPrice) {
+          throw new BadRequestException(
+            `Unit price (₹${item.unitPrice}) for "${guard.name}" cannot be below minimum price (₹${guard.minPrice})`,
+          );
+        }
+      }
 
       const allocatedInvoiceItems: Prisma.InvoiceItemUncheckedCreateWithoutInvoiceInput[] =
         [];
@@ -2264,7 +2285,7 @@ export class InvoicesService {
       const updateIncentiveProducts = updateProductIds.length
         ? await tx.product.findMany({
             where: { id: { in: updateProductIds } },
-            select: { id: true, incentivePerUnit: true },
+            select: { id: true, name: true, incentivePerUnit: true, attributes: true },
           })
         : [];
       const updateIncentiveRateMap = new Map(
@@ -2273,6 +2294,27 @@ export class InvoicesService {
           Number(p.incentivePerUnit || 0),
         ]),
       );
+      const updateMinPriceMap = new Map(
+        updateIncentiveProducts.map((p) => [
+          p.id,
+          {
+            name: p.name,
+            minPrice: Number(
+              ((p.attributes as Record<string, unknown> | null)?.minPrice as number) || 0,
+            ),
+          },
+        ]),
+      );
+
+      for (const item of calculatedItems) {
+        if (!item.productId) continue;
+        const guard = updateMinPriceMap.get(item.productId);
+        if (guard && guard.minPrice > 0 && item.unitPrice < guard.minPrice) {
+          throw new BadRequestException(
+            `Unit price (₹${item.unitPrice}) for "${guard.name}" cannot be below minimum price (₹${guard.minPrice})`,
+          );
+        }
+      }
 
       const allocatedInvoiceItems: Prisma.InvoiceItemUncheckedCreateWithoutInvoiceInput[] =
         [];

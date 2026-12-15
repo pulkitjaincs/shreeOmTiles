@@ -2,6 +2,7 @@ import {
   Injectable,
   NotFoundException,
   BadRequestException,
+  ForbiddenException,
 } from '@nestjs/common';
 import { CreateProductDto } from './dto/create-product.dto';
 import { UpdateProductDto } from './dto/update-product.dto';
@@ -16,10 +17,22 @@ export class ProductsService {
     private readonly cacheService: CacheService,
   ) {}
 
-  async create(data: CreateProductDto, actorId?: string) {
-    const finalAttributes = {
+  async create(data: CreateProductDto, actorId?: string, actorRole?: Role) {
+    if (
+      data.minPrice !== undefined &&
+      actorRole !== Role.OWNER &&
+      actorRole !== Role.ADMIN
+    ) {
+      throw new ForbiddenException(
+        'Only Owner or Admin can set minimum product price',
+      );
+    }
+    const finalAttributes: Record<string, any> = {
       ...(data.attributes || {}),
       ...(data.price !== undefined ? { price: data.price } : {}),
+      ...(data.minPrice !== undefined
+        ? { minPrice: data.minPrice === null ? null : Number(data.minPrice) }
+        : {}),
     };
 
     const result = await this.prisma.$transaction(async (tx) => {
@@ -233,21 +246,38 @@ export class ProductsService {
     };
   }
 
-  async update(id: string, data: UpdateProductDto) {
+  async update(id: string, data: UpdateProductDto, actorRole?: Role) {
+    if (
+      data.minPrice !== undefined &&
+      actorRole !== Role.OWNER &&
+      actorRole !== Role.ADMIN
+    ) {
+      throw new ForbiddenException(
+        'Only Owner or Admin can set minimum product price',
+      );
+    }
     const existing = await this.findOne(id);
     const existingAttrs = (existing.attributes as Record<string, any>) || {};
 
     let updatedAttrs = existingAttrs;
-    if (data.attributes !== undefined || data.price !== undefined) {
+    if (
+      data.attributes !== undefined ||
+      data.price !== undefined ||
+      data.minPrice !== undefined
+    ) {
       updatedAttrs = {
         ...existingAttrs,
         ...(data.attributes || {}),
         ...(data.price !== undefined ? { price: data.price } : {}),
+        ...(data.minPrice !== undefined
+          ? { minPrice: data.minPrice === null ? null : Number(data.minPrice) }
+          : {}),
       };
     }
 
     const rest: Record<string, any> = { ...data };
     delete rest.price;
+    delete rest.minPrice;
     delete rest.initialWarehouseId;
     delete rest.initialQuantity;
     delete rest.initialBatchNo;

@@ -117,12 +117,23 @@ export function InvoiceLineItemCard({
         </View>
         <View style={{ flex: 1.2 }}>
           <Input
-            label="Rate (₹)"
+            label={
+              Number((selectedProduct?.attributes as any)?.minPrice || 0) > 0
+                ? `Rate (₹) • Min ₹${Number((selectedProduct?.attributes as any)?.minPrice)}`
+                : 'Rate (₹)'
+            }
             placeholder="0"
             value={item.unitPrice ? String(item.unitPrice) : ''}
             onChangeText={(t) => onUnitPriceChange(parseFloat(t) || 0)}
             keyboardType="numeric"
           />
+          {Number((selectedProduct?.attributes as any)?.minPrice || 0) > 0 &&
+          Number(item.unitPrice) > 0 &&
+          Number(item.unitPrice) < Number((selectedProduct?.attributes as any)?.minPrice || 0) ? (
+            <Text style={{ fontSize: 10, fontWeight: '700', color: '#EF4444', marginTop: -8, marginBottom: 6 }}>
+              Below min price (₹{Number((selectedProduct?.attributes as any)?.minPrice)})
+            </Text>
+          ) : null}
         </View>
       </View>
 

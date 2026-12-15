@@ -492,6 +492,15 @@ export function CreateInvoiceModal({
         Alert.alert('Validation Error', 'Unit price must be greater than zero.');
         return;
       }
+      const prod = products.find((p) => p.id === it.productId);
+      const minP = Number((prod?.attributes as Record<string, any> | undefined)?.minPrice || 0);
+      if (minP > 0 && Number(it.unitPrice) < minP) {
+        Alert.alert(
+          'Minimum Price Violation',
+          `Unit price (₹${it.unitPrice}) for "${prod?.name || 'Item'}" cannot be below minimum price (₹${minP}).`,
+        );
+        return;
+      }
       if (Number(it.discount) < 0) {
         Alert.alert('Validation Error', 'Discount cannot be negative.');
         return;

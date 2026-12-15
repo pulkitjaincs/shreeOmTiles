@@ -46,6 +46,9 @@ interface StaffIncentiveEntry {
   grossSales: number;
   returnsTotal: number;
   netSales: number;
+  tilesNetSales: number;
+  tilesReward: number;
+  amountToNextTilesSlab: number;
   avgOrderValue: number;
   tierReward: number;
   matchedTier: IncentiveTier | null;
@@ -219,7 +222,7 @@ export default function IncentivesPage() {
             {isSalesman ? 'My Sales Rank & Incentives' : 'Sales Staff Ranking & Incentives'}
           </h1>
           <p className="text-xs text-muted-foreground mt-1">
-            Monthly sales leaderboard, milestone target rewards, and per-item product incentives.
+            Guaranteed ₹500 per ₹1,00,000 net Tiles sales + per-item product rewards.
           </p>
         </div>
 
@@ -377,10 +380,10 @@ export default function IncentivesPage() {
               </div>
 
               <div className="p-4 rounded-2xl border border-border bg-card">
-                <span className="text-[11px] font-bold uppercase text-muted-foreground">Net Sales ({month})</span>
-                <div className="text-2xl font-black font-mono mt-1">{fmtINR(mySummary.netSales)}</div>
+                <span className="text-[11px] font-bold uppercase text-muted-foreground">Tiles Net Sales ({month})</span>
+                <div className="text-2xl font-black font-mono mt-1">{fmtINR(mySummary.tilesNetSales)}</div>
                 <span className="text-[11px] text-muted-foreground">
-                  {mySummary.returnsTotal > 0 ? `Returns: -${fmtINR(mySummary.returnsTotal)}` : 'No returns'}
+                  Total Net: {fmtINR(mySummary.netSales)} • Tiles Bonus: {fmtINR(mySummary.tilesReward)}
                 </span>
               </div>
 
@@ -390,7 +393,7 @@ export default function IncentivesPage() {
                   {fmtINR(mySummary.totalEarned)}
                 </div>
                 <span className="text-[11px] text-muted-foreground">
-                  Target: {fmtINR(mySummary.tierReward)} • Items: {fmtINR(mySummary.itemReward)}
+                  Tiles Slab: {fmtINR(mySummary.tierReward)} • Items: {fmtINR(mySummary.itemReward)}
                 </span>
               </div>
 
@@ -403,26 +406,26 @@ export default function IncentivesPage() {
               </div>
             </div>
 
-            {/* Next Milestone Progress */}
-            {mySummary.nextTier && (
-              <div className="p-4 rounded-2xl border border-border bg-card space-y-2">
-                <div className="flex items-center justify-between text-xs font-semibold">
-                  <span>Next Target: {mySummary.nextTier.label} ({fmtINR(mySummary.nextTier.minSales)})</span>
-                  <span className="text-primary font-bold">Reward: {fmtINR(mySummary.nextTier.rewardAmount)}</span>
-                </div>
-                <div className="w-full h-2.5 bg-muted rounded-full overflow-hidden">
-                  <div
-                    className="h-full bg-primary rounded-full transition-all"
-                    style={{
-                      width: `${Math.min(100, Math.round((mySummary.netSales / Math.max(1, mySummary.nextTier.minSales)) * 100))}%`,
-                    }}
-                  />
-                </div>
-                <p className="text-[11px] text-muted-foreground">
-                  {fmtINR(mySummary.amountToNextTier)} more net sales needed to unlock this slab.
-                </p>
+            {/* Next Tiles ₹1,00,000 Milestone Progress */}
+            <div className="p-4 rounded-2xl border border-border bg-card space-y-2">
+              <div className="flex items-center justify-between text-xs font-semibold">
+                <span>Tiles Sales Progress (₹500 per ₹1,00,000 Tiles)</span>
+                <span className="text-primary font-bold">
+                  Next Slab: {fmtINR((Math.floor(mySummary.tilesNetSales / 100000) + 1) * 100000)}
+                </span>
               </div>
-            )}
+              <div className="w-full h-2.5 bg-muted rounded-full overflow-hidden">
+                <div
+                  className="h-full bg-primary rounded-full transition-all"
+                  style={{
+                    width: `${Math.min(100, Math.round(((mySummary.tilesNetSales % 100000) / 100000) * 100))}%`,
+                  }}
+                />
+              </div>
+              <p className="text-[11px] text-muted-foreground">
+                {fmtINR(mySummary.amountToNextTilesSlab)} more net Tiles sales needed to unlock the next ₹500 slab.
+              </p>
+            </div>
 
             {/* Itemized Incentives */}
             <div className="rounded-2xl border border-border bg-card overflow-hidden">
@@ -535,8 +538,8 @@ export default function IncentivesPage() {
                     <th className="py-3 px-4">Rank</th>
                     <th className="py-3 px-4">Staff</th>
                     <th className="py-3 px-4 text-center">Invoices</th>
-                    <th className="py-3 px-4 text-right">Net Sales</th>
-                    <th className="py-3 px-4 text-right">Slab Bonus</th>
+                    <th className="py-3 px-4 text-right">Net Sales (Tiles)</th>
+                    <th className="py-3 px-4 text-right">Tiles Slab (₹500/1L)</th>
                     <th className="py-3 px-4 text-right">Item Bonus</th>
                     <th className="py-3 px-4 text-right">Total Earned</th>
                     <th className="py-3 px-4 text-right">Paid / Due</th>
@@ -564,11 +567,9 @@ export default function IncentivesPage() {
                             <td className="py-3 px-4 text-center font-mono font-semibold">{s.invoiceCount}</td>
                             <td className="py-3 px-4 text-right font-mono font-bold">
                               {fmtINR(s.netSales)}
-                              {s.matchedTier && (
-                                <div className="text-[10px] font-normal text-emerald-600 dark:text-emerald-400">
-                                  {s.matchedTier.label}
-                                </div>
-                              )}
+                              <div className="text-[10px] font-normal text-primary">
+                                Tiles: {fmtINR(s.tilesNetSales)}
+                              </div>
                             </td>
                             <td className="py-3 px-4 text-right font-mono">{fmtINR(s.tierReward)}</td>
                             <td className="py-3 px-4 text-right font-mono">
